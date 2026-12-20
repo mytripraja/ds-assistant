@@ -1,6 +1,6 @@
 // Android only exposes this bridge to the packaged local desk.
 function phonePanel(){
- return '<div class=card><b>Android · Offline voice</b><p>Enable once, say “Hey DS” and pause. When DS is visible and unlocked, say your command next. Otherwise tap the alert and unlock DS. Listening resumes after a wake. Tap Stop to finish.</p>'+
+ return mobileControls()+'<div class=card><b>Android · Offline voice</b><p>Enable once, say “Hey DS” and pause. When DS is visible and unlocked, say your command next. Otherwise tap the alert and unlock DS. Listening resumes after a wake. Tap Stop to finish.</p>'+
  button('Enable wake listener','startWake()')+button('Stop microphone','stopPhone()')+
  '<p>For a daily alarm, select repeat days in Clock.</p><input type=time id=clockTime value="07:00">'+button('Open Clock','setClock()')+'</div>'
 }
@@ -21,12 +21,14 @@ function nativeVoice(){
  r.onresult=e=>{
   const s=e.results[0][0].transcript.trim().replace(/^(hey|hi|hello) d[. ]*s\b[ ,.]*/i,'').replace(/[.?!]+$/,'')
   if(!s){$('#reply').textContent='Tap Listen and say your command.';return}
-  if(clockCommand(s)||beginVehicle(s))return
+  if(routeSpeech(s)||clockCommand(s)||beginVehicle(s))return
   const tab=tabs.find(t=>s.toLowerCase()==='open '+t.toLowerCase())
   if(tab)return go(tab)
   if(/^(my day|இன்று என்ன வேலை|inniku enna velai)$/i.test(s)){ask(s);speak(reply);return}
-  $('[data-kind=Ask] input').value=s
-  $('#reply').textContent='Review your command and tap Ask.'
+  if(/^price of /i.test(s)){ask(s);speak(reply);return}
+  go('Chat')
+  $('#chatInput').value=s
+  askBrain(true)
  }
  r.onerror=()=>{$('#reply').textContent='Check your offline language pack and microphone permission, then retry.'}
  Phone.hear(localStorage.lang||'en-US')
@@ -35,7 +37,7 @@ if(typeof Phone!=='undefined'){
  window.dsWake=()=>{
   if(locked||document.hidden||listener||chatBusy)return
   if(page==='Today')nativeVoice()
-  if(page==='Chat'&&engine)dictate('chatInput')
+  if(page==='Chat')dictate('chatInput')
  }
  window.dsHeard=text=>{
   const r=listener

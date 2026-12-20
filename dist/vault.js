@@ -29,11 +29,11 @@ else data=JSON.parse(localStorage.daybook||'[]')
 locked=false;resetIdle();save()
 }catch{alert('Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
 }}
-function stopAudio(){guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
+function stopAudio(){if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();else if(!locked)refresh()})
 function refresh(){if(locked)return;if(data.some(x=>x.expires<=Date.now())||new Date().toDateString()!==new Date(day+'T12:00').toDateString())save()}
 setInterval(refresh,30000)
-function speak(s){let v=window.speechSynthesis?.getVoices().find(x=>x.localService&&x.lang.startsWith(localStorage.lang==='ta-IN'?'ta':'en'));if(v){let u=new SpeechSynthesisUtterance(s);u.voice=v;speechSynthesis.speak(u)}}
+function speak(s){if(typeof Phone!=='undefined'&&Phone.speakText)return Phone.speakText(s,localStorage.lang==='ta-IN'?'ta':'en');let v=window.speechSynthesis?.getVoices().find(x=>x.localService&&x.lang.startsWith(localStorage.lang==='ta-IN'?'ta':'en'));if(v){let u=new SpeechSynthesisUtterance(s);u.voice=v;speechSynthesis.speak(u)}}
 async function voice(){
 if(typeof Phone!=='undefined')return nativeVoice()
 if(listener){stopAudio();$('#reply').textContent='Listening stopped.';return}
@@ -47,7 +47,7 @@ r.onresult=e=>{if(listener!==r)return
 let s=e.results[e.resultIndex][0].transcript.trim().replace(/[.?!]+$/,'')
 let m=s.match(/^(?:hey|hi|hello|ஹே|ஹாய்|ஹலோ)[ ,]+(?:d[. ]*s\b|டி *எஸ்)[ ,.]*(.*)/i)
 if(!m)return
-if(clockCommand(m[1])||beginVehicle(m[1]))return
+if(routeSpeech(m[1])||clockCommand(m[1])||beginVehicle(m[1]))return
 const route=tabs.find(t=>m[1].toLowerCase()==='open '+t.toLowerCase())
 if(route){go(route);return}
 let msg=m[1]||(localStorage.lang==='ta-IN'?'வணக்கம், என்ன உதவி வேண்டும்?':'I’m here. How can I help?')

@@ -14,6 +14,32 @@ import org.json.JSONObject;
 
 public class Main extends Activity implements RecognitionListener {
  static volatile Main visible;
+ volatile int generation;
+ android.speech.tts.TextToSpeech tts;
+ boolean readyVoice;
+ void say(String text,String lang){
+  if(text.isEmpty()){if(tts!=null)tts.stop();return;}
+  if(!readyVoice||visible!=this||tts.getVoices()==null)return;
+  for(android.speech.tts.Voice v:tts.getVoices()){
+   if(!v.isNetworkConnectionRequired()&&v.getLocale().getLanguage().equals(lang)&&!v.getFeatures().contains("notInstalled")){
+    tts.setVoice(v);
+    tts.speak(text,android.speech.tts.TextToSpeech.QUEUE_FLUSH,null,"ds");
+    return;
+   }
+  }
+  toast("Install an offline voice in Android speech settings");
+ }
+ void permissions(){
+  java.util.ArrayList<String> list=new java.util.ArrayList<>();
+  for(String p:new String[]{android.Manifest.permission.RECORD_AUDIO,android.Manifest.permission.POST_NOTIFICATIONS})
+   if(checkSelfPermission(p)!=PackageManager.PERMISSION_GRANTED)list.add(p);
+  if(!list.isEmpty())requestPermissions(list.toArray(new String[0]),9);
+  else toast("Microphone and notifications allowed");
+ }
+ public void onRequestPermissionsResult(int code,String[] names,int[] grants){
+  super.onRequestPermissionsResult(code,names,grants);
+  js("window.permissionStatus?.()");
+ }
  WebView web;
  SpeechRecognizer sr;
  ValueCallback<Uri[]> chooser;
@@ -29,6 +55,7 @@ public class Main extends Activity implements RecognitionListener {
  boolean waking;
  public void onCreate(Bundle b){
   super.onCreate(b);receive(getIntent());
+  tts=new android.speech.tts.TextToSpeech(this,status->readyVoice=status==android.speech.tts.TextToSpeech.SUCCESS);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   web=new WebView(this);setContentView(web);
   web.setOnApplyWindowInsetsListener((v,i)->{
@@ -43,7 +70,7 @@ public class Main extends Activity implements RecognitionListener {
     String path=r.getUrl().getPath();
     try{
      if(!"ds.invalid".equals(r.getUrl().getHost())||!path.matches("/[a-zA-Z0-9.-]+"))throw new IOException();
-     String type=path.endsWith(".wasm")?"application/wasm":path.endsWith(".js")?"application/javascript":path.endsWith(".png")?"image/png":path.endsWith(".html")?"text/html":"application/json";
+     String type=path.endsWith(".gguf")?"application/octet-stream":path.endsWith(".wasm")?"application/wasm":path.endsWith(".js")?"application/javascript":path.endsWith(".png")?"image/png":path.endsWith(".html")?"text/html":"application/json";
      return new WebResourceResponse(type,"UTF-8",getAssets().open("desk"+path));
     }catch(Exception e){return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));}
    }
@@ -64,6 +91,12 @@ public class Main extends Activity implements RecognitionListener {
    }
   });
   web.loadUrl("https://ds.invalid/index.html");
+  if(!getPreferences(0).getBoolean("asked12",false)){
+   getPreferences(0).edit().putBoolean("asked12",true).apply();
+   new AlertDialog.Builder(this).setTitle("Enable voice and reminders?")
+    .setMessage("DS needs microphone access for dictation and notification permission for local meal reminders. Background listening stays off until you enable it.")
+    .setPositiveButton("Continue",(d,i)->permissions()).setNegativeButton("Later",null).show();
+  }
  }
  void launch(Intent i){try{startActivity(i);}catch(Exception e){toast("No compatible app available");}}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
@@ -75,8 +108,8 @@ public class Main extends Activity implements RecognitionListener {
  void awaken(){if(visible==this)web.postDelayed(()->{if(visible==this)js("window.dsWake?.()");},550);}
  public void onNewIntent(Intent i){super.onNewIntent(i);receive(i);js("window.dsShare?.()");waking="wake".equals(i.getAction());}
  public void onResume(){super.onResume();visible=this;if(waking){waking=false;awaken();}}
- public void onPause(){visible=null;if(sr!=null)sr.cancel();super.onPause();}
- public void onDestroy(){if(sr!=null)sr.destroy();web.destroy();super.onDestroy();}
+ public void onPause(){if(tts!=null)tts.stop();generation++;visible=null;if(sr!=null)sr.cancel();super.onPause();}
+ public void onDestroy(){if(tts!=null)tts.shutdown();if(sr!=null)sr.destroy();web.destroy();super.onDestroy();}
  public void onActivityResult(int req,int result,Intent i){
   if(req==4&&chooser!=null){chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,i));chooser=null;}
   if(req==3&&output!=null){
@@ -87,6 +120,13 @@ public class Main extends Activity implements RecognitionListener {
   }
  }
  class Bridge {
+  @JavascriptInterface public void speakText(String text,String lang){runOnUiThread(()->say(text,lang));}
+  @JavascriptInterface public void permissionsNow(){runOnUiThread(()->permissions());}
+  @JavascriptInterface public boolean notifications(){return Meals.allowed(Main.this);}
+  @JavascriptInterface public boolean microphone(){return checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;}
+  @JavascriptInterface public void mealSchedule(String json){Meals.update(Main.this,json);}
+  @JavascriptInterface public void testAlert(){runOnUiThread(()->{if(Meals.allowed(Main.this))Meals.show(Main.this,8,"Your local notifications are working.");else permissions();});}
+  @JavascriptInterface public void appInfo(){runOnUiThread(()->launch(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))));}
   @JavascriptInterface public String alerts(){return Inbox.list();}
   @JavascriptInterface public void dismiss(String id){Inbox.clear(id);}
   @JavascriptInterface public void settings(){runOnUiThread(()->launch(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));}
@@ -125,9 +165,12 @@ public class Main extends Activity implements RecognitionListener {
    if(sr!=null)sr.cancel();
    startForegroundService(i);
   });}
-  @JavascriptInterface public void cancel(){runOnUiThread(()->{if(sr!=null){sr.destroy();sr=null;}});}
+  @JavascriptInterface public void cancel(){runOnUiThread(()->{generation++;if(sr!=null){sr.destroy();sr=null;}});}
   @JavascriptInterface public void hear(String lang){runOnUiThread(()->{
-   if(visible!=Main.this||!mic()||!SpeechRecognizer.isOnDeviceRecognitionAvailable(Main.this)){onError(-1);return;}
+   if(visible!=Main.this||!mic()){onError(-1);return;}
+   int ticket=++generation;
+   if(lang.startsWith("en")){LocalSpeech.hear(Main.this,ticket);return;}
+   if(!SpeechRecognizer.isOnDeviceRecognitionAvailable(Main.this)){onError(-1);return;}
    Wake.pauseFor(20000);
    if(sr==null){sr=SpeechRecognizer.createOnDeviceSpeechRecognizer(Main.this);sr.setRecognitionListener(Main.this);}
    web.postDelayed(()->{if(sr!=null&&visible==Main.this)sr.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));},400);

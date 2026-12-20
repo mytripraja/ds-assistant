@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2})
 let data=[],page='Today',company='Dad',day='',month='',period='',reply=''
 const tabs=['Today','Chat','Inbox','Transfer','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
-function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render()}
+function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render();syncMeals()}
 function go(p){stopAudio();page=p;reply='';render()}
 function add(x){if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
 function file(name,s,type='text/plain'){if(typeof Phone!=='undefined')return Phone.saveFile(name,s);let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
@@ -36,6 +36,7 @@ let duePayments=schedule().filter(x=>x.date<=new Date(Date.parse(day)+7*86400000
 if(duePayments.length)html=html.replace('</section>','</section><h2>Payments due through next week</h2>'+duePayments.map(scheduledRow).join(''))
 }
 if(page==='Today')html=html.replace('</section>',()=>'</section>'+dailySummary())
+if(page==='Setup')html+=mobileControls()
 if(page==='Today'&&globalThis.LanguageModel)html+='<p>For local writing help, start a command with “ask offline”. Requires an installed browser language model.</p>'
 if(page==='Today'&&typeof Phone!=='undefined')html=html.replace('</section>',()=>'</section>'+phonePanel())
 let panel={Chat:chatPage,Inbox:inbox,Transfer:transfer,Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
@@ -56,6 +57,8 @@ try{await navigator.share({files:[f]});b.textContent='Shared to app · verify de
 }}
 async function restore(f){if(!f||locked)return;try{let a=await readBackup(f);if(!Array.isArray(a)||a.some(x=>typeof x.id!=='string'||x.audio||x.expires)||!a.every(x=>/^[a-f0-9-]{36}$/.test(x.id)&&(typeof x.key==='string'||(typeof x.title==='string'&&typeof x.date==='string'&&(!x.amount||Number.isFinite(+x.amount))))))throw Error();if(confirm('Replace all local records with this backup?')){data=[...a,...data.filter(x=>x.expires)];save()}}catch{alert('Could not restore backup')}}
 function ask(s){
+const handled=personalAction(s)
+if(handled){reply=handled;render();return}
 if(/^ask offline /i.test(s)&&globalThis.LanguageModel){
  reply='Thinking on device…';render();localReply(s.slice(12));return
 }
@@ -67,6 +70,7 @@ if(m&&+m[1]>0&&Number.isFinite(+m[1])){reply='Expense saved under Other.';add({k
 else if(t){let d=new Date(day+'T12:00Z');if(/ tomorrow$/i.test(s))d.setUTCDate(d.getUTCDate()+1);let date=d.toISOString().slice(0,10);reply='Task added for '+date+'. Use Calendar for a 9 am alert.';add({kind:'Task',title:t[1].replace(/ tomorrow$/i,''),date})}
 else if(p){let x=matches(p[1])[0];reply=company+' · '+(x?x.title+' '+money(+x.amount)+' on '+x.date:'No price found. Choose a company in Billing.')}
 else if(/^my day/i.test(s))reply=$('.grid').innerText+'\n'+data.filter(x=>x.date<=day&&!x.done&&['Task','Request','Rent','Bill','Insurance','Important','Loan','Recurring','Event'].includes(x.kind)).map(x=>x.title).join(', ')
+else if(typeof Phone!=='undefined'||engine){go('Chat');$('#chatInput').value=s;askBrain();return}
 else reply='Nothing saved. Try “remind me to buy paper tomorrow” or “spent 50 on tea”.'
 render()}
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='unlock'||locked)return;if(e.target.dataset.desk)return submitDesk(e.target);let f=e.target,kind=f.dataset.kind,x=Object.fromEntries(new FormData(f));x.title=x.title.trim();if(!x.title||locked)return;if(kind==='Ask')return ask(x.title);if(['Price','Request'].includes(kind))x.company=company;if(kind==='Expense')period=x.date;add({...x,kind})})

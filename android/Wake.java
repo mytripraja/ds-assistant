@@ -25,15 +25,6 @@ public class Wake extends Service {
   new Thread(this::listen).start();
   return START_NOT_STICKY;
  }
- void unpack(String path,File target)throws IOException{
-  String[] files=getAssets().list(path);
-  if(files.length>0){
-   target.mkdirs();
-   for(String name:files)unpack(path+"/"+name,new File(target,name));
-  }else try(InputStream in=getAssets().open(path);OutputStream out=new FileOutputStream(target)){
-   byte[] b=new byte[65536];int n;while((n=in.read(b))>0)out.write(b,0,n);
-  }
- }
  void alert(String text){
   PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,Main.class).setAction("wake"),PendingIntent.FLAG_IMMUTABLE);
   nm.notify(2,new Notification.Builder(this,"wake").setContentTitle("DS Assistant").setContentText(text).setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentIntent(open).setAutoCancel(true).build());
@@ -41,10 +32,9 @@ public class Wake extends Service {
  void listen(){
   AudioRecord mic=null;
   try{
-   File dir=new File(getFilesDir(),"vosk15"),ready=new File(dir,"ready");
-   if(!ready.exists()){unpack("vosk-model-small-en-us-0.15",dir);ready.createNewFile();}
+   Model model=LocalSpeech.get(this);
    if(!running)return;
-   try(Model model=new Model(dir.getPath());Recognizer rec=new Recognizer(model,16000f,"[\"hey d s\",\"hi d s\",\"hello d s\",\"hey dee ess\",\"hi dee ess\",\"hello dee ess\",\"[unk]\"]")){
+   try(Recognizer rec=new Recognizer(model,16000f,"[\"hey d s\",\"hi d s\",\"hello d s\",\"hey dee ess\",\"hi dee ess\",\"hello dee ess\",\"[unk]\"]")){
     mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,Math.max(16384,AudioRecord.getMinBufferSize(16000,16,2)));
     mic.startRecording();short[] samples=new short[3200];
     while(running){

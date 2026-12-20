@@ -1,19 +1,27 @@
-# DS Assistant 1.1 · Android and Windows
+# DS Assistant 1.2 · Android and Windows
 
 This is a test release. Use sample records first and keep independent reminders for important payments. The APK is signed with the same test key as version 1.0. It does not request Internet access.
 
 ## Install and protect your records
 
 1. From the old version, use Setup to export an encrypted backup. Keep the passphrase safe. Temporary notes and voice memos are excluded.
-2. On the OnePlus, install DS-Android-1.1.apk over the previous installation. Avoid uninstalling the old app, which erases app storage. On Windows 11 open the private web app in Chrome or Edge. Close all old tabs and reopen after updating.
+2. On the OnePlus, install DS-Android-1.2.apk over the previous installation. Avoid uninstalling the old app, which erases app storage. On Windows 11 open the private web app in Chrome or Edge. Close all old tabs and reopen after updating.
 3. Unlock DS or create a vault. Phone, browser and installed web versions can have separate storage. Use one tab at a time.
 4. Transfer moves new records by encrypted file. Copy it privately, select the file on the second device and enter the originating passphrase. Existing local versions win. Deletions and changes do not sync. An old file can reintroduce deleted entries. Import only your own trusted backup.
 
+## Android voice and notification check
+
+On first launch choose Continue. Allow the microphone while using the app and allow notifications. If Android already granted access, it may skip the prompt. Use Request access or App settings in Chat to review permissions. Try Test notification. This uses local notifications and needs no access to other apps’ notifications.
+
+In Chat tap Speak. In English wait for the listening message. Say “I bought dinner for 180 rupees by UPI”. Verify the Dinner row in Expenses and the checked routine on Today. Type “undo” to reverse the latest purchase. If you leave out a price DS marks the meal complete and asks for the amount. Reply in the same unlocked session. Say “cancel” to stop waiting for a price.
+
+Tap Add daily meal alerts for breakfast at 8 am, lunch at 1 pm and dinner at 8 pm. Change times in Routines. Pause meal alerts disables these Android reminders. Remove duplicate calendar events if you previously imported meal reminders. Android may deliver alerts late. Open DS and unlock after reboot. Notification access for the separate Inbox is optional.
+
 ## Offline conversation
 
-Download Qwen3-0.6B-Q4_K_M.gguf separately. In Chat choose the file, wait for the ready message and ask a question. Select it again after reloading or unlocking. The file is about 379 MiB. Running it requires more free memory. Speed depends on hardware. The model can be wrong. It cannot read your vault, identify a caller, browse, or execute commands. Chat keeps recent turns in memory until cleared or locked.
+Android includes the model and opens it when you ask your first general question. On Windows download Qwen3-0.6B-Q4_K_M.gguf separately. In Chat choose the file, wait for the ready message and ask a question. Select it again after reloading or unlocking. The file is about 379 MiB. Running it requires more free memory. Speed depends on hardware. The model can be wrong. It cannot read your vault, identify a caller, browse, or execute commands. Chat keeps recent turns in memory until cleared or locked.
 
-Use Dictate for local speech input. Enable Speak replies aloud only in private. Tamil and English depend on installed recognition and voice packs. Tanglish accuracy may vary. From Today on Android enable the listener and allow microphone and notifications when requested. Say “Hey DS” and pause. With Today visible, speak a supported command. With Chat open and the model loaded, speak a question. If locked, tap the notification and unlock. Stop from the microphone notification. Listening uses battery, can be interrupted by OxygenOS and may trigger accidentally.
+Use Dictate for local speech input. Enable Speak replies aloud only in private. Android includes English recognition. Tamil dictation and spoken responses require installed offline speech packs. Tanglish accuracy may vary. From Today on Android enable the listener and allow microphone and notifications when requested. Say “Hey DS” and pause. With Today visible, speak a supported command. With Chat open and the model loaded, speak a question. If locked, tap the notification and unlock. Stop from the microphone notification. Listening uses battery, can be interrupted by OxygenOS and may trigger accidentally.
 
 ## Optional notification previews
 

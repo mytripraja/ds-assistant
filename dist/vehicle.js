@@ -168,7 +168,7 @@ async function dictate(target,auto=false){
    if(el.id==='branch')clearRecipient()
    el.value=el.tagName==='TEXTAREA'&&el.value?el.value+' '+text:text
    el.dispatchEvent(new Event('input',{bubbles:true}))
-   if(el.id==='chatInput'&&engine){askBrain();return}
+   if(el.id==='chatInput'){askBrain(true);return}
    if(vehicleFields.some(([id])=>id===el.id)){
     listener=null
     r.stop()

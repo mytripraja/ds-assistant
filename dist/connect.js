@@ -82,15 +82,15 @@ function extractContacts(){
  }
 }
 
-let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus='Choose the separate Qwen3-0.6B-Q4_K_M.gguf file to start.'
+let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=typeof Phone==='undefined'?'Actions ready. Choose the Qwen3 model below for open-ended chat.':'Actions ready. The built-in AI loads for open-ended questions.'
 function chatPage(){
- return '<p>Local conversation · responses may be inaccurate. DS only sends the text you enter to the local model. Chat history clears when you lock the vault.</p><div class=card><b id=chatStatus>'+esc(chatStatus)+'</b>'+
- (!engine&&!chatBusy?'<input type=file onchange="loadBrain(this.files[0])">':'')+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
- '<div class=card><textarea id=chatInput rows=3 maxlength=850 placeholder="Ask a question or describe an email to draft"></textarea>'+button('Dictate',"dictate('chatInput')")+button('Ask offline','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'
+ return '<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(chatStatus)+'</b>'+
+ (typeof Phone==='undefined'&&!engine&&!chatBusy?'<input type=file onchange="loadBrain(this.files[0])">':'')+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
+ '<div class=card><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak',"dictate('chatInput')")+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+mobileControls()
 }
 function clearBrain(){
  if(chatBusy)return
- turns=[];stopAudio();render()
+ turns=[];pendingPurchase=null;stopAudio();render()
 }
 function readLast(){
  let t=turns.at(-1)
@@ -99,14 +99,23 @@ function readLast(){
 function updateChat(){if(!locked&&page==='Chat')render()}
 async function loadBrain(f){
  if(!f||chatBusy||engine||locked)return
- if(f.size!==396705472||await f.slice(0,4).text()!=='GGUF')return alert('Choose the supplied Qwen3 model file.')
+ 
  chatBusy=true;chatStatus='Loading model locally…';updateChat()
  try{
-  const m=new LocalEngine({'single-thread/wllama.wasm':'./wllama.wasm'},{suppressNativeLog:true})
+  if(f==='bundled'){
+   const response=await fetch('./model.gguf')
+   if(!response.ok)throw Error('Model missing')
+   f=new File([await response.blob()],'model.gguf')
+  }
+  if(f.size!==396705472||await f.slice(0,4).text()!=='GGUF')throw Error('Wrong model file')
+  if(locked)return
+  const wasm=await (await fetch('./wllama.wasm')).blob()
+  const url=URL.createObjectURL(new Blob([wasm],{type:'application/wasm'}))
+  const m=new LocalEngine({'single-thread/wllama.wasm':url},{suppressNativeLog:true})
   await m.loadModel([f],{n_ctx:2048,n_batch:128,n_threads:1})
   engine=m;chatStatus='Offline model ready'
-  if(page==='Chat'&&$('#autoRead')?.checked)readLast()
- }catch{chatStatus='Loading failed. Try the supplied model on a device with more free memory or another browser.'}
+  
+ }catch(e){chatStatus='AI could not load. '+String(e.message).slice(0,120)+'. Local actions still work.'}
  finally{chatBusy=false;updateChat()}
 }
 function chatPrompt(history){
@@ -120,13 +129,28 @@ function chatPrompt(history){
  }
  return '<|im_start|>system\nYou are DS. Give short, useful answers. Ask for missing details. Never claim to perform actions. You have no access to accounts, devices or live information.<|im_end|>\n'+buf+'<|im_start|>assistant\n<think>\n\n</think>\n\n'
 }
-async function askBrain(){
+async function askBrain(spoken=false){
  if(locked||chatBusy)return
- if(!engine)return alert('Select the offline model file first.')
+ 
  const s=$('#chatInput').value.trim()
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
  turns.push({role:'user',content:s})
+ const answer=personalAction(s)
+ if(answer){
+  turns.push({role:'assistant',content:answer})
+  turns=turns.slice(-10)
+  updateChat()
+  if(autoRead||spoken)speak(answer)
+  return
+ }
+ if(beginVehicle(s))return
+ if(!engine&&typeof Phone!=='undefined')await loadBrain('bundled')
+ if(locked)return
+ if(!engine){
+  turns.push({role:'assistant',content:typeof Phone!=='undefined'?chatStatus:'For open-ended answers, select the model file. Expenses, meal tracking, notes and tasks work without it.'})
+  updateChat();return
+ }
  const prompt=chatPrompt(turns)
  chatBusy=true;chatStatus='Writing locally…';updateChat()
  try{
@@ -138,12 +162,13 @@ async function askBrain(){
   turns.push({role:'assistant',content:result.trim()})
   turns=turns.slice(-10)
   chatStatus='Offline model ready'
-  if(page==='Chat'&&$('#autoRead')?.checked)readLast()
+  if(page==='Chat'&&(spoken||autoRead))readLast()
  }catch{chatStatus='Could not generate a reply. Try a shorter message.'}
  finally{chatBusy=false;updateChat()}
 }
 
 async function suggestReply(note,field,button){
+ if(!engine&&typeof Phone!=='undefined')await loadBrain('bundled')
  if(!engine)return alert('Load the offline model in Chat first, then reopen this preview.')
  if(chatBusy||locked)return
  if(field.value&&!confirm('Replace the unsaved text with an offline suggestion?'))return
