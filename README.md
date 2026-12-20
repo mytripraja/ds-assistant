@@ -1,5 +1,5 @@
 # DS personal desk
-Serve dist over HTTPS or localhost. No server environment variables or cloud API keys are needed. Use one tab at a time. Keep encrypted backups. Temporary notes are excluded. Storage is limited by the browser and voice recordings consume space quickly. Backups and device data do not sync. Clear local data only after verifying a backup.
+Serve dist over HTTPS or localhost. No server environment variables or cloud API keys are needed. Use one tab at a time. Keep encrypted backups. Temporary notes are excluded. Storage is limited by the browser and voice recordings consume space quickly. Standalone installations use manual encrypted transfer. Clear local data only after verifying a backup.
 
 After signing in online, reopen the installed app and test in airplane mode before relying on it. A host may block service workers. Only static files are cached. Change the service worker cache version on every release.
 
@@ -21,3 +21,9 @@ See android/README.md for build and permissions. The optional Gmail web composer
 See windows/START-HERE.txt. Build the launcher with GOOS=windows GOARCH=amd64 go build -trimpath -o DS.exe windows/main.go. Put dist contents in an adjacent app folder. Supply the verified Qwen3 GGUF described in SETUP.md as app/model.gguf. The Windows launcher binds only to the IPv4 loopback interface. No Windows application signing certificate is included.
 
 On the hosted web version Chat offers a one-time download from Hugging Face after confirmation. Alternatively, choose the existing model file. The verified model is saved to browser Cache Storage if space is available. The browser may evict it. English speech uses the packaged Vosk worker. Other speech languages depend on the browser.
+
+## Hybrid release 1.3
+
+For automatic sync open https://daybook-desk-4821.silkypaste1024.chatgpt.site on both devices with the same account and vault passphrase. Back up existing records first. In Devices choose Enable encrypted sync, starting with the device holding current records. Wait for completion before connecting the second device. The latest change wins, including deletions. Keep clocks accurate. Sync runs while unlocked. Temporary notes, voice recordings and chat stay local. Pausing sync leaves the encrypted server copy in place.
+
+Cloud hosting uses cloud/build.mjs and a private Sites Worker with trusted user identity and R2 BUCKET. Never expose this worker behind an endpoint accepting user-supplied identity headers. Optional cloud chat requires a server-side OPENAI_API_KEY and approval for each prompt. Leave it unset to disable paid generation. Never put secrets in dist. Run node tests/cloud.mjs for simulated sync checks.

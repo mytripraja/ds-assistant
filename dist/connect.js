@@ -84,8 +84,8 @@ function extractContacts(){
 
 let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=brainInfo()
 function chatPage(){
- return '<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(chatStatus)+'</b>'+
- modelControls()+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
+ return cloudSwitch()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
+ (cloudAI?'<p>Cloud AI requires a configured API key. You can also use ChatGPT separately. DS does not share your vault.</p><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a>':modelControls())+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
  '<div class=card><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak',"dictate('chatInput')")+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+mobileControls()
 }
 function clearBrain(){
@@ -154,6 +154,7 @@ async function askBrain(spoken=false){
   return
  }
  if(beginVehicle(s))return
+ if(cloudAI)return sendCloud(s)
  if(!engine)await loadBrain(await desktopModel())
  if(locked)return
  if(!engine){

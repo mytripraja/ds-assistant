@@ -1,0 +1,146 @@
+const privateURL='https://daybook-desk-4821.silkypaste1024.chatgpt.site'
+const hosted=globalThis.location?.origin===privateURL
+const canCloud=()=>hosted&&localStorage.syncMode==='yes'
+let clocks={},previous=new Map(),syncRoot=null,syncTimer,syncBusy=false,cloudStatus='Device only',lastTag='',syncGeneration=0,cloudAI=false
+function b64(a){let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)}
+const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+function durable(list){return list.filter(x=>!x.audio&&!x.expires&&x.kind!=='Note')}
+function snapshotMap(list){return new Map(durable(list).map(x=>[x.id,JSON.stringify(x)]))}
+function markChanges(){
+ const current=snapshotMap(data)
+ for(const id of new Set([...current.keys(),...previous.keys()])){
+  if(!clocks[id]||current.get(id)!==previous.get(id))clocks[id]={at:Math.max(Date.now(),(clocks[id]?.at||0)+1),deleted:!current.has(id)}
+ }
+ previous=current
+}
+function localSnapshot(){
+ if(!hosted||(!canCloud()&&!Object.keys(clocks).length))return data
+ markChanges()
+ return {records:data,clocks}
+}
+function openSnapshot(v,base){
+ syncRoot=base;clocks=v.clocks||{}
+ data=Array.isArray(v)?v:v.records
+ previous=snapshotMap(data)
+}
+function combine(local,remote){
+ const records=new Map(local.records.map(r=>[r.id,r]))
+ const incoming=new Map(remote.records.map(r=>[r.id,r]))
+ const merged={...local.clocks}
+ for(const [id,stamp] of Object.entries(remote.clocks)){
+  if(!/^[a-f0-9-]{36}$/i.test(id)||!Number.isSafeInteger(stamp.at))throw Error('Invalid sync data.')
+  const here=merged[id]
+  if(here&&here.at>stamp.at)continue
+  if(!stamp.deleted&&!incoming.has(id))throw Error('Incomplete cloud records.')
+  merged[id]=stamp
+  if(stamp.deleted)records.delete(id)
+  else records.set(id,incoming.get(id))
+ }
+ return {records:Array.from(records.values()),clocks:merged}
+}
+async function sealKey(root,salt){
+ return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},root,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+}
+async function encryptCloud(k,salt,v){
+ const iv=crypto.getRandomValues(new Uint8Array(12))
+ const out=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(JSON.stringify(v)))
+ return {salt:b64(salt),iv:b64(iv),cipher:b64(new Uint8Array(out))}
+}
+async function decryptCloud(k,p){
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(p.iv)},k,un64(p.cipher))
+ const v=JSON.parse(new TextDecoder().decode(plain))
+ newRecords([],v.records)
+ return v
+}
+async function api(path,method='GET',body){
+ const r=await fetch('/api/'+path,{method,headers:{'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
+ const v=await r.json()
+ if(!r.ok)throw Object.assign(Error(v.error||'Unavailable'),{status:r.status})
+ return v
+}
+function statusText(s){
+ cloudStatus=s
+ for(const el of document.querySelectorAll?.('[data-sync]')||[])el.textContent=s
+}
+function planSync(wait=1800){
+ clearTimeout(syncTimer)
+ if(!canCloud()||locked)return
+ syncTimer=setTimeout(syncNow,wait)
+}
+function chooseSync(){
+ if(canCloud()){
+  syncGeneration++;localStorage.syncMode='no';clearTimeout(syncTimer);statusText('Device only');render();return
+ }
+ if(!confirm('Sync permanent records to your private DS account? Your browser encrypts them with your vault passphrase. Use the same passphrase on all devices. Newer changes and deletions apply across devices. Export a backup first.'))return
+ localStorage.syncMode='yes';lastTag='';statusText('Connecting…');render();syncNow()
+}
+let savedClocks=''
+async function syncNow(){
+ if(!canCloud()||locked)return
+ if(syncBusy){planSync(4000);return}
+ const epoch=syncGeneration
+ const valid=()=>!locked&&canCloud()&&epoch===syncGeneration
+ syncBusy=true;statusText('Syncing…')
+ try{
+  const {etag,payload}=await api('vault')
+  if(!valid())return
+  if(!etag||etag!==lastTag||savedClocks!==JSON.stringify(clocks)){
+   const salt=payload?un64(payload.salt):crypto.getRandomValues(new Uint8Array(16))
+   const k=await sealKey(syncRoot,salt)
+   let remote={records:[],clocks:{}}
+   if(payload)remote=await decryptCloud(k,payload)
+   if(!valid())return
+   markChanges()
+   const combined=combine({records:durable(data),clocks},remote)
+   const changed=JSON.stringify(combined.records)!==JSON.stringify(durable(data))||JSON.stringify(combined.clocks)!==JSON.stringify(clocks)
+   const needsUpload=!etag||Object.keys(combined.clocks).some(id=>combined.clocks[id].at!==remote.clocks[id]?.at)
+   const before=JSON.stringify(data)
+   let tag=etag
+   if(needsUpload){
+    const encrypted=await encryptCloud(k,salt,combined)
+    if(!valid()||before!==JSON.stringify(data))return
+    tag=(await api('vault','PUT',{etag,payload:encrypted})).etag
+   }
+   if(!valid()||before!==JSON.stringify(data))return
+   if(changed){
+    const temp=data.filter(x=>x.expires||x.audio||x.kind==='Note')
+    data=[...combined.records,...temp];clocks=combined.clocks;previous=snapshotMap(data)
+    persist();syncMeals()
+    if(!document.activeElement?.matches?.('input,textarea,select')&&['Today','Transfer'].includes(page))render()
+   }
+   savedClocks=JSON.stringify(clocks);lastTag=tag
+  }
+  statusText('Synced · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))
+ }catch(e){
+  if(valid())statusText(e.name==='OperationError'?'Passphrases differ · sync paused':e.status===409?'Retrying changes…':e.status===401?'Sign in again':e.status?'Sync error · '+e.message:'Offline · changes pending')
+ }finally{syncBusy=false;if(valid())planSync(savedClocks===JSON.stringify(clocks)?45000:12000)}
+}
+function cloudPanel(){
+ return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+(hosted?
+ '<p>Use this private site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Temporary notes, voice recordings and chat stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?button('Sync now','syncNow()'):'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
+ '<p>This installation works locally. For automatic sync use the same private site in both browsers. Move your existing records with encrypted transfer below.</p><a target="_blank" rel="noopener noreferrer" href="'+privateURL+'">Open private site ↗</a>')+'</section>'
+}
+function cloudSwitch(){
+ return hosted?'<div class="modeBar">'+button(cloudAI?'✓ Cloud chat':'Cloud chat','switchAI(true)')+button(!cloudAI?'✓ On device':'On device','switchAI(false)')+'</div>':''
+}
+function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
+async function sendCloud(message){
+ let ready=false
+ try{ready=(await api('status')).ai}catch{}
+ if(!ready){
+  if(!locked){
+   turns.push({role:'assistant',content:'No cloud AI key is configured. Your message stayed here. To use ChatGPT, copy the question and open ChatGPT above.'})
+   updateChat()
+  }
+  return
+ }
+ if(locked||!confirm('Send only this message to OpenAI? Check for private details.\n\n'+message))return
+ chatBusy=true;updateChat()
+ try{
+  const a=await api('chat','POST',{message})
+  if(!locked)turns.push({role:'assistant',content:a.answer})
+ }catch{
+  if(!locked)turns.push({role:'assistant',content:'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
+ }finally{chatBusy=false;updateChat()}
+}
+if(hosted)window.addEventListener('online',()=>planSync(500))

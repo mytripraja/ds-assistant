@@ -1,7 +1,20 @@
-const cacheName='ds-shell-v10'
-const assets=['./','./index.html','./app.js','./desk.js','./vehicle.js','./phone.js','./laptop.js','./vosk.js','./speech-worker.js','./english.bin.00','./english.bin.01','./english.bin.02','./english.bin.03','./english.bin.04','./english.bin.05','./english.bin.06','./connect.js','./actions.js','./engine.js','./wllama.wasm','./vault.js','./manifest.webmanifest','./icon192.png','./icon512.png']
-self.addEventListener('install',e=>e.waitUntil(caches.open(cacheName).then(c=>Promise.all(assets.map(async p=>{let r=await fetch(p,{redirect:'error',cache:'reload'});if(!r.ok)throw Error();await c.put(p,r)})))))
-self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ds-shell-')&&k!==cacheName).map(k=>caches.delete(k))))))
+const shell='ds-shell-v11',extras='ds-extras-v11'
+const assets=['./','./index.html','./app.js','./desk.js','./vehicle.js','./phone.js','./laptop.js','./cloud.js','./design.js','./style.css','./vosk.js','./connect.js','./actions.js','./engine.js','./vault.js','./manifest.webmanifest','./icon192.png','./icon512.png']
+const optional=['./wllama.wasm','./speech-worker.js',...Array.from({length:7},(_,i)=>'./english.bin.0'+i)]
+self.addEventListener('install',e=>e.waitUntil(caches.open(shell).then(async c=>{
+ await Promise.all(assets.map(async p=>{const r=await fetch(p,{redirect:'error',cache:'reload'});if(!r.ok)throw Error();await c.put(p,r)}))
+ await self.skipWaiting()
+})))
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>/^ds-(shell|extras)-/.test(k)&&![shell,extras].includes(k)).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
 self.addEventListener('fetch',e=>{
- if(e.request.method==='GET'&&assets.some(p=>new URL(p,self.location).href===e.request.url))e.respondWith(caches.open(cacheName).then(c=>c.match(e.request)).then(r=>r||fetch(e.request)))
+ if(e.request.method!=='GET')return
+ const matches=p=>new URL(p,self.location).href===e.request.url
+ const name=assets.some(matches)?shell:optional.some(matches)?extras:null
+ if(name)e.respondWith((async()=>{
+  const c=await caches.open(name),match=await c.match(e.request)
+  if(match)return match
+  const r=await fetch(e.request)
+  if(r.ok&&!r.redirected)try{await c.put(e.request,r.clone())}catch{}
+  return r
+ })())
 })

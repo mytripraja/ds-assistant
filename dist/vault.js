@@ -4,19 +4,19 @@ function resetIdle(){clearTimeout(idle);if(!locked)idle=setTimeout(lock,300000)}
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,resetIdle)
 function lock(){locked=true;stopAudio();document.body.textContent='Locking…';queue.finally(()=>location.reload())}
 function persist(){
-let snapshot=enc.encode(JSON.stringify(data))
+let snapshot=enc.encode(JSON.stringify(localSnapshot()))
 queue=queue.then(async()=>{
 let iv=crypto.getRandomValues(bytes(12))
 let cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,snapshot)
 if(localStorage.ds!==revision)throw Error()
 let record=JSON.stringify({iv:[...iv],cipher:[...bytes(cipher)],salt:[...salt]})
 localStorage.ds=record;revision=record
-localStorage.removeItem('daybook')
+localStorage.removeItem('daybook');planSync()
 }).catch(()=>alert('Save failed. Check storage or close other DS tabs. Recent changes may be lost.'))
 }
 let salt=revision?bytes(JSON.parse(revision).salt):crypto.getRandomValues(bytes(16))
 function gate(){
-$('main').innerHTML='<h1>Your private desk</h1><form id=unlock class=card><input type=password required minlength=12 placeholder="Passphrase · 12+ characters">'+(revision?'':'<input type=password required placeholder="Repeat passphrase">')+'<button class=on>'+(revision?'Unlock DS':'Create encrypted vault')+'</button></form><p>Use a unique passphrase. There is no recovery. Records stay in this browser. DS locks after five minutes of inactivity.</p>'
+$('main').innerHTML=lockScreen()
 $('#unlock').onsubmit=async e=>{
 e.preventDefault();let f=e.target
 if(!revision&&f[0].value!==f[1].value)return alert('Passphrases differ')
@@ -26,7 +26,7 @@ let base=await crypto.subtle.importKey('raw',enc.encode(f[0].value),'PBKDF2',fal
 key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
 if(revision){let v=JSON.parse(revision);data=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(v.iv)},key,bytes(v.cipher))))}
 else data=JSON.parse(localStorage.daybook||'[]')
-locked=false;resetIdle();save()
+openSnapshot(data,base);locked=false;resetIdle();save()
 }catch{alert('Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
 }}
 function stopAudio(){if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
