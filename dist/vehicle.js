@@ -51,7 +51,7 @@ function vehiclePage(){
  const profile=group('Vehicle')[0]||{}
  const fields=vehicleFields.map(([key,en,ta])=>{
   const promptText=localStorage.lang==='ta-IN'?ta:en
-  return '<label style="flex-basis:100%">'+promptText+(key==='issue'?'<textarea rows=4 id=issue></textarea>':'<input autocomplete=off id="'+key+'" value="'+esc(profile[key]||'')+'" '+(key==='branch'?'oninput="clearRecipient()"':'')+'>')+'</label>'+button('Dictate',"dictate('"+key+"')")+(key==='to'?button('Find on Google','findBranch()'):'')
+  return '<label style="flex-basis:100%">'+promptText+(key==='issue'?'<textarea rows=4 id=issue></textarea>':'<input autocomplete=off id="'+key+'" value="'+esc(profile[key]||'')+'" '+(key==='branch'?'oninput="clearRecipient()"':'')+'>')+'</label>'+button('Dictate',"dictate('"+key+"')")+(key==='to'?button('Find on Google','findBranch()')+button('Extract contact emails','extractContacts()'):'')
  }).join('')
  return '<section class=hero><h2>Service complaint</h2>'+button('Ask missing questions','nextQuestion()')+button('Guided voice','guideVehicle()')+button('Stop','endGuide()')+'<p id=question aria-live=polite>Use Dictate to answer each question, or type below.</p></section><div class="card desk" style="display:flex;flex-wrap:wrap;gap:8px">'+fields+
  '<p>Confirm the recipient on the official dealer website. Saving remembers one vehicle and branch on this device. Complaint details stay with each draft.</p>'+button('Save profile','rememberVehicle()')+button('Prepare email','prepareVehicle()')+(profile.id?act('Forget profile','removeEntry',profile):'')+'</div>'+
@@ -168,6 +168,7 @@ async function dictate(target,auto=false){
    if(el.id==='branch')clearRecipient()
    el.value=el.tagName==='TEXTAREA'&&el.value?el.value+' '+text:text
    el.dispatchEvent(new Event('input',{bubbles:true}))
+   if(el.id==='chatInput'&&engine){askBrain();return}
    if(vehicleFields.some(([id])=>id===el.id)){
     listener=null
     r.stop()

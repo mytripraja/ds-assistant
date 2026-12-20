@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2})
 let data=[],page='Today',company='Dad',day='',month='',period='',reply=''
-const tabs=['Today','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
+const tabs=['Today','Chat','Inbox','Transfer','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
 function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render()}
 function go(p){stopAudio();page=p;reply='';render()}
 function add(x){if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
@@ -38,7 +38,7 @@ if(duePayments.length)html=html.replace('</section>','</section><h2>Payments due
 if(page==='Today')html=html.replace('</section>',()=>'</section>'+dailySummary())
 if(page==='Today'&&globalThis.LanguageModel)html+='<p>For local writing help, start a command with “ask offline”. Requires an installed browser language model.</p>'
 if(page==='Today'&&typeof Phone!=='undefined')html=html.replace('</section>',()=>'</section>'+phonePanel())
-let panel={Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
+let panel={Chat:chatPage,Inbox:inbox,Transfer:transfer,Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
 if(panel)html+=panel()
 $('main').innerHTML=sharedPanel()+html;if(page==='Billing')prices('');$('nav').innerHTML+=button('Lock','lock()');addVoiceControls()
 }

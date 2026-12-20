@@ -43,7 +43,7 @@ public class Main extends Activity implements RecognitionListener {
     String path=r.getUrl().getPath();
     try{
      if(!"ds.invalid".equals(r.getUrl().getHost())||!path.matches("/[a-zA-Z0-9.-]+"))throw new IOException();
-     String type=path.endsWith(".js")?"application/javascript":path.endsWith(".png")?"image/png":path.endsWith(".html")?"text/html":"application/json";
+     String type=path.endsWith(".wasm")?"application/wasm":path.endsWith(".js")?"application/javascript":path.endsWith(".png")?"image/png":path.endsWith(".html")?"text/html":"application/json";
      return new WebResourceResponse(type,"UTF-8",getAssets().open("desk"+path));
     }catch(Exception e){return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));}
    }
@@ -87,6 +87,27 @@ public class Main extends Activity implements RecognitionListener {
   }
  }
  class Bridge {
+  @JavascriptInterface public String alerts(){return Inbox.list();}
+  @JavascriptInterface public void dismiss(String id){Inbox.clear(id);}
+  @JavascriptInterface public void settings(){runOnUiThread(()->launch(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));}
+  @JavascriptInterface public void sources(){runOnUiThread(()->{
+   java.util.TreeMap<String,String> choices=new java.util.TreeMap<>();
+   for(android.content.pm.ResolveInfo a:getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
+    String p=a.activityInfo.packageName;
+    if(!p.equals(getPackageName()))choices.put(a.loadLabel(getPackageManager())+" · "+p,p);
+   }
+   SharedPreferences prefs=getSharedPreferences("sources",0);
+   String[] keys=choices.keySet().toArray(new String[0]);
+   String[] labels=keys.clone();
+   for(int i=0;i<keys.length;i++)labels[i]=prefs.getString(choices.get(keys[i]),"Off")+" · "+keys[i];
+   new AlertDialog.Builder(Main.this).setTitle("Choose an app to configure").setItems(labels,(dialog,index)->{
+    String p=choices.get(keys[index]);
+    String[] types={"Off","Message","Bank","Solar"};
+    new AlertDialog.Builder(Main.this).setTitle(p).setItems(types,(a,j)->{
+     prefs.edit().putString(p,j==0?"":types[j]).apply();Inbox.clear("*");toast("Updated. Previous previews cleared.");
+    }).show();
+   }).setNeutralButton("Disable all",(d,i)->{prefs.edit().clear().apply();Inbox.clear("*");}).show();
+  });}
   @JavascriptInterface public String pending(){return shared;}
   @JavascriptInterface public void discard(){shared="";}
   @JavascriptInterface public void saveFile(String name,String text){runOnUiThread(()->{
@@ -107,13 +128,13 @@ public class Main extends Activity implements RecognitionListener {
   @JavascriptInterface public void cancel(){runOnUiThread(()->{if(sr!=null){sr.destroy();sr=null;}});}
   @JavascriptInterface public void hear(String lang){runOnUiThread(()->{
    if(visible!=Main.this||!mic()||!SpeechRecognizer.isOnDeviceRecognitionAvailable(Main.this)){onError(-1);return;}
-   stopService(new Intent(Main.this,Wake.class));
+   Wake.pauseFor(20000);
    if(sr==null){sr=SpeechRecognizer.createOnDeviceSpeechRecognizer(Main.this);sr.setRecognitionListener(Main.this);}
-   sr.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));
+   web.postDelayed(()->{if(sr!=null&&visible==Main.this)sr.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE,lang).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true));},400);
   });}
  }
- public void onResults(Bundle b){java.util.ArrayList<String> l=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(l==null||l.isEmpty())onError(0);else js("window.dsHeard("+JSONObject.quote(l.get(0))+")");}
- public void onError(int n){js("window.dsHeard(null)");}
+ public void onResults(Bundle b){Wake.pauseFor(2200);java.util.ArrayList<String> l=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(l==null||l.isEmpty())onError(0);else js("window.dsHeard("+JSONObject.quote(l.get(0))+")");}
+ public void onError(int n){Wake.pauseFor(1500);js("window.dsHeard(null)");}
  public void onReadyForSpeech(Bundle b){}
  public void onBeginningOfSpeech(){}
  public void onRmsChanged(float v){}

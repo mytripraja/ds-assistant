@@ -1,11 +1,11 @@
 // Android only exposes this bridge to the packaged local desk.
 function phonePanel(){
- return '<div class=card><b>Android · Offline voice</b><p>Enable once, say “Hey DS” and pause. When DS is visible and unlocked, say your command next. Otherwise tap the alert and unlock DS. Listening ends after one wake or Stop.</p>'+
+ return '<div class=card><b>Android · Offline voice</b><p>Enable once, say “Hey DS” and pause. When DS is visible and unlocked, say your command next. Otherwise tap the alert and unlock DS. Listening resumes after a wake. Tap Stop to finish.</p>'+
  button('Enable wake listener','startWake()')+button('Stop microphone','stopPhone()')+
  '<p>For a daily alarm, select repeat days in Clock.</p><input type=time id=clockTime value="07:00">'+button('Open Clock','setClock()')+'</div>'
 }
 function startWake(){
- if(confirm('Keep the microphone active in the background until a wake phrase or Stop? Audio is processed locally. This uses battery.')){
+ if(confirm('Keep the microphone active in the background until you tap Stop or Android stops the service? Audio is processed locally. This uses battery.')){
   stopAudio();Phone.wake(true)
  }
 }
@@ -32,7 +32,11 @@ function nativeVoice(){
  Phone.hear(localStorage.lang||'en-US')
 }
 if(typeof Phone!=='undefined'){
- window.dsWake=()=>{if(!locked&&!document.hidden&&page==='Today')nativeVoice()}
+ window.dsWake=()=>{
+  if(locked||document.hidden||listener||chatBusy)return
+  if(page==='Today')nativeVoice()
+  if(page==='Chat'&&engine)dictate('chatInput')
+ }
  window.dsHeard=text=>{
   const r=listener
   if(!r||locked||document.hidden)return

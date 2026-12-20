@@ -76,9 +76,9 @@ let iv=crypto.getRandomValues(bytes(12))
 let cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(data.filter(x=>!x.expires))))
 file('ds.json',JSON.stringify({iv:[...iv],salt:[...salt],cipher:[...bytes(cipher)]}),'application/json')
 }
-async function readBackup(f){
+async function readBackup(f,strict=false){
 let v=JSON.parse(await f.text())
-if(Array.isArray(v))return v
+if(Array.isArray(v)){if(strict)throw Error();return v}
 let pass=prompt('Original backup passphrase')
 if(!pass)throw Error()
 let base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey'])

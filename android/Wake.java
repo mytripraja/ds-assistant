@@ -9,6 +9,8 @@ import java.io.*;
 
 public class Wake extends Service {
  volatile boolean running;
+ static volatile long pause;
+ static void pauseFor(int ms){pause=SystemClock.elapsedRealtime()+ms;}
  NotificationManager nm;
  public IBinder onBind(Intent i){return null;}
  public int onStartCommand(Intent i,int flags,int id){
@@ -46,16 +48,23 @@ public class Wake extends Service {
     mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,Math.max(16384,AudioRecord.getMinBufferSize(16000,16,2)));
     mic.startRecording();short[] samples=new short[3200];
     while(running){
+     if(SystemClock.elapsedRealtime()<pause){
+      mic.stop();
+      while(running&&SystemClock.elapsedRealtime()<pause)Thread.sleep(100);
+      if(!running)break;
+      mic.startRecording();
+     }
      int n=mic.read(samples,0,samples.length);
      if(n<=0)throw new IOException();
      if(!rec.acceptWaveForm(samples,n))continue;
      String text=new JSONObject(rec.getResult()).optString("text").trim();
      if(running&&text.matches("(hey|hi|hello) (dee|d) (ess|s)")){
+      pauseFor(3500);
       if(!getSystemService(KeyguardManager.class).isDeviceLocked()&&Main.visible!=null){
        Main a=Main.visible;
        if(a!=null)a.runOnUiThread(a::awaken);
       }else alert("Wake phrase heard. Tap to open DS.");
-      break;
+      continue;
      }
     }
    }
