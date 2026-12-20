@@ -8,3 +8,8 @@ Speech requires a browser with local speech recognition and a downloaded languag
 Payments are projections. Record a payment only after checking your lender. Export each loan deadline to Calendar. Recurring utility dates on days 1–28 export as recurring events. Later dates export once to avoid calendar apps skipping short months. The local schedule clamps to month end. Always check the imported alerts.
 
 DS does not read inboxes, bank accounts or iSolarCloud. Draft approval opens an external composer or copies the message. Clipboard history and external apps may sync data. The sender must be selected in the other app.
+
+## Vehicle desk
+Say “Hey DS, car service complaint” after tapping Listen or type “car service complaint”. Guided voice asks about missing fields using installed local speech voices and recognition. Without a local voice, use the visible prompts and individual Dictate buttons. Verify the branch, number, recipient and dictated wording before saving. The single saved vehicle profile is separate from complaint history. Remove older drafts separately to forget their contents.
+
+“Pick up my car tomorrow at 5 PM” prefills a local reminder. Review and save, then export to Calendar. Search requires approval and opens Google. The mail handoff uses the device’s default email composer. Select the intended Gmail account there. No Gmail API, automatic sending, browsing or provider credentials are used.

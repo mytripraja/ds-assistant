@@ -29,7 +29,7 @@ else data=JSON.parse(localStorage.daybook||'[]')
 locked=false;resetIdle();save()
 }catch{alert('Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
 }}
-function stopAudio(){listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
+function stopAudio(){guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();else if(!locked)refresh()})
 function refresh(){if(locked)return;if(data.some(x=>x.expires<=Date.now())||new Date().toDateString()!==new Date(day+'T12:00').toDateString())save()}
 setInterval(refresh,30000)
@@ -46,6 +46,9 @@ r.onresult=e=>{if(listener!==r)return
 let s=e.results[e.resultIndex][0].transcript.trim().replace(/[.?!]+$/,'')
 let m=s.match(/^(?:hey|hi|hello|ஹே|ஹாய்|ஹலோ)[ ,]+(?:d[. ]*s\b|டி *எஸ்)[ ,.]*(.*)/i)
 if(!m)return
+if(beginVehicle(m[1]))return
+const route=tabs.find(t=>m[1].toLowerCase()==='open '+t.toLowerCase())
+if(route){go(route);return}
 let msg=m[1]||(localStorage.lang==='ta-IN'?'வணக்கம், என்ன உதவி வேண்டும்?':'I’m here. How can I help?')
 if(/^(my day|இன்றைய வேலை|இன்று என்ன வேலை|innaiku enna velai|inniku enna velai)$/i.test(m[1])){ask('my day');msg=reply}
 else if(m[1]){$('main input').value=m[1];msg='Check the command and tap Ask.'}

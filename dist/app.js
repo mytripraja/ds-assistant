@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2})
 let data=[],page='Today',company='Dad',day='',month='',period='',reply=''
-const tabs=['Today','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
+const tabs=['Today','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
 function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render()}
 function go(p){stopAudio();page=p;reply='';render()}
 function add(x){if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
@@ -11,7 +11,7 @@ let stamp=time?'T'+time.replace(':','')+'00':null;stamp=stamp?d.replaceAll('-','
 file('daybook.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Daybook//EN','BEGIN:VEVENT','UID:'+crypto.randomUUID()+'@daybook','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z','DTSTART:'+stamp,repeat,'SUMMARY:'+t.replace(/[\r\n,;\\]/g,' '),'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:Daybook reminder','END:VALARM',...(!repeat||repeat.includes('INTERVAL')?['BEGIN:VALARM','TRIGGER:-P1D','ACTION:DISPLAY','DESCRIPTION:Due tomorrow','END:VALARM']:[]),'END:VEVENT','END:VCALENDAR',''].filter((s,i)=>s||i>13).join('\r\n'),'text/calendar')}
 function change(id,del){let x=data.find(x=>x.id===id);if(del){if(!confirm('Delete this entry?'))return;data=data.filter(y=>y!==x)}else x.done=!x.done;save()}
 const button=(label,action)=>'<button type="button" onclick="'+action+'">'+label+'</button>'
-function rows(list){return list.map(x=>'<div class=row><div><b>'+esc(x.title)+'</b><br><small>'+esc([x.date,x.company,x.method,x.kind,x.amount?money(+x.amount):'',x.done?'Done':''].filter(Boolean).join(' · '))+'</small></div>'+(x.kind==='Note'?(x.audio?button('Play',"play('"+x.id+"')"):''):x.kind==='Expense'||x.kind==='Price'?'':button(x.done?'Undo':x.kind==='Rent'?'Paid':'Done',"change('"+x.id+"')"))+(['Task','Bill','Insurance','Important','Rent'].includes(x.kind)?button('Calendar',"eventDate('"+x.id+"')"):'')+button('×',"change('"+x.id+"',true)")+'</div>').join('')||'<p>No entries yet.</p>'}
+function rows(list){return list.map(x=>'<div class=row><div><b>'+esc(x.title)+'</b><br><small>'+esc([x.date,x.time,x.company,x.method,x.kind,x.amount?money(+x.amount):'',x.done?'Done':''].filter(Boolean).join(' · '))+'</small></div>'+(x.kind==='Note'?(x.audio?button('Play',"play('"+x.id+"')"):''):x.kind==='Expense'||x.kind==='Price'?'':button(x.done?'Undo':x.kind==='Rent'?'Paid':'Done',"change('"+x.id+"')"))+(['Task','Bill','Insurance','Important','Rent'].includes(x.kind)?button('Calendar',"eventDate('"+x.id+"')"):'')+button('×',"change('"+x.id+"',true)")+'</div>').join('')||'<p>No entries yet.</p>'}
 function eventDate(id){let x=data.find(y=>y.id===id);calendar(x.title,x.date,x.kind==='Recurring'&&+x.date.slice(-2)<=28?'RRULE:FREQ=MONTHLY;INTERVAL='+Number(x.interval):'',x.time)}
 const total=l=>l.reduce((a,x)=>a+Math.round(x.amount*100),0)/100
 function form(kind,hint,amount=false){return '<form class=card data-kind="'+kind+'"><input required name=title placeholder="'+hint+'">'+(amount?'<input name=amount required type=number step=.01 min=.01 placeholder="Amount ₹">':'')+(kind==='Expense'?'<select name=method><option>UPI</option><option>Cash</option><option>Card</option><option>Other</option></select>':'')+'<input aria-label="Date" type=date name=date required value="'+day+'"><button class=on>Add '+kind.toLowerCase()+'</button></form>'}
@@ -36,9 +36,9 @@ let duePayments=schedule().filter(x=>x.date<=new Date(Date.parse(day)+7*86400000
 if(duePayments.length)html=html.replace('</section>','</section><h2>Payments due through next week</h2>'+duePayments.map(scheduledRow).join(''))
 }
 if(page==='Today')html=html.replace('</section>',()=>'</section>'+dailySummary())
-let panel={Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
+let panel={Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
 if(panel)html+=panel()
-$('main').innerHTML=html;if(page==='Billing')prices('');$('nav').innerHTML+=button('Lock','lock()')
+$('main').innerHTML=html;if(page==='Billing')prices('');$('nav').innerHTML+=button('Lock','lock()');addVoiceControls()
 }
 function check(i){let key=month+i;if(data.some(x=>x.key===key)){data=data.filter(x=>x.key!==key);save()}else add({key})}
 function matches(s){return data.filter(x=>x.kind==='Price'&&x.company===company&&x.title.toLowerCase().includes(s.toLowerCase())).sort((a,b)=>b.date.localeCompare(a.date))}
@@ -54,6 +54,7 @@ try{await navigator.share({files:[f]});b.textContent='Shared to app · verify de
 }}
 async function restore(f){if(!f||locked)return;try{let a=await readBackup(f);if(!Array.isArray(a)||a.some(x=>typeof x.id!=='string'||x.audio||x.expires)||!a.every(x=>/^[a-f0-9-]{36}$/.test(x.id)&&(typeof x.key==='string'||(typeof x.title==='string'&&typeof x.date==='string'&&(!x.amount||Number.isFinite(+x.amount))))))throw Error();if(confirm('Replace all local records with this backup?')){data=[...a,...data.filter(x=>x.expires)];save()}}catch{alert('Could not restore backup')}}
 function ask(s){
+if(beginVehicle(s))return
 s=s.replace(/^(இன்றைய வேலை|இன்று என்ன வேலை|innaiku enna velai|inniku enna velai)$/i,'my day').replace(/^(நாளை|naalai|naalaiku) (.+)$/i,'remind me to $2 tomorrow')
 
 let m=s.match(/^spent ₹?([0-9]+(?:\.\d{1,2})?) (?:on )?(.+)/i),t=s.match(/^remind me to (.+)/i),p=s.match(/^price of (.+)/i)
