@@ -37,7 +37,7 @@ function speak(s){if(typeof Phone!=='undefined'&&Phone.speakText)return Phone.sp
 async function voice(){
 if(typeof Phone!=='undefined')return nativeVoice()
 if(listener){stopAudio();$('#reply').textContent='Listening stopped.';return}
-let R=window.SpeechRecognition||window.webkitSpeechRecognition
+let R=desktopRecognizer()
 try{
 if(!R||!('processLocally' in R.prototype))throw Error()
 let r=new R();r.processLocally=true;r.lang=localStorage.lang||'en-US';r.continuous=true
@@ -46,17 +46,17 @@ listener=r
 r.onresult=e=>{if(listener!==r)return
 let s=e.results[e.resultIndex][0].transcript.trim().replace(/[.?!]+$/,'')
 let m=s.match(/^(?:hey|hi|hello|ஹே|ஹாய்|ஹலோ)[ ,]+(?:d[. ]*s\b|டி *எஸ்)[ ,.]*(.*)/i)
-if(!m)return
+if(!m)m=[s,s]
 if(routeSpeech(m[1])||clockCommand(m[1])||beginVehicle(m[1]))return
 const route=tabs.find(t=>m[1].toLowerCase()==='open '+t.toLowerCase())
 if(route){go(route);return}
 let msg=m[1]||(localStorage.lang==='ta-IN'?'வணக்கம், என்ன உதவி வேண்டும்?':'I’m here. How can I help?')
 if(/^(my day|இன்றைய வேலை|இன்று என்ன வேலை|innaiku enna velai|inniku enna velai)$/i.test(m[1])){ask('my day');msg=reply}
-else if(m[1]){$('main input').value=m[1];msg='Check the command and tap Ask.'}
+else if(m[1]){go('Chat');$('#chatInput').value=m[1];askBrain(true);return}
 $('#reply').textContent=msg;speak(msg)}
 r.onend=()=>{if(listener===r){listener=null;if($('#reply'))$('#reply').textContent+=' · Mic off'}}
-r.start();$('#reply').textContent='Listening locally. Say “Hey DS, my day”. Tap Listen to stop.'
-}catch{listener=null;alert('Selected on-device speech recognition unavailable. Cloud recognition is disabled.')}}
+r.start();$('#reply').textContent='Wait for Listening, then say your command.'
+}catch{listener=null;alert('Offline Tamil recognition is unavailable here. Select English on Today to use the built-in recognizer.')}}
 async function memo(){
 if(recorder?.state==='recording'){recorder.stop();return}
 let stream

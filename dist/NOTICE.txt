@@ -1,0 +1,3 @@
+English recognition uses vosk-browser 0.0.8 (Apache License 2.0) and vosk-model-small-en-us-0.15 (Alpha Cephei Inc, 2020, Apache License 2.0). The worker is separated from the bundle and modified to load local archive chunks without dynamic function compilation or persistent IDBFS. https://github.com/ccoreilly/vosk-browser
+Local text model where bundled is Qwen3-0.6B by Qwen Team, Q4_K_M GGUF by Unsloth, Apache License 2.0. https://huggingface.co/unsloth/Qwen3-0.6B-GGUF
+Browser inference uses wllama 2.3.7. See wllama-license.txt.

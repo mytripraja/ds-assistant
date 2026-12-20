@@ -82,10 +82,10 @@ function extractContacts(){
  }
 }
 
-let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=typeof Phone==='undefined'?'Actions ready. Choose the Qwen3 model below for open-ended chat.':'Actions ready. The built-in AI loads for open-ended questions.'
+let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=brainInfo()
 function chatPage(){
  return '<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(chatStatus)+'</b>'+
- (typeof Phone==='undefined'&&!engine&&!chatBusy?'<input type=file onchange="loadBrain(this.files[0])">':'')+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
+ modelControls()+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
  '<div class=card><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak',"dictate('chatInput')")+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+mobileControls()
 }
 function clearBrain(){
@@ -99,23 +99,32 @@ function readLast(){
 function updateChat(){if(!locked&&page==='Chat')render()}
 async function loadBrain(f){
  if(!f||chatBusy||engine||locked)return
+ let stage='model file'
  
  chatBusy=true;chatStatus='Loading model locally…';updateChat()
  try{
-  if(f==='bundled'){
-   const response=await fetch('./model.gguf')
-   if(!response.ok)throw Error('Model missing')
-   f=new File([await response.blob()],'model.gguf')
-  }
+  const bundled=f==='bundled'
+  if(bundled||f==='download')f=await getWeights(f)
   if(f.size!==396705472||await f.slice(0,4).text()!=='GGUF')throw Error('Wrong model file')
   if(locked)return
+  if(!bundled)await verifyModel(f)
+  if(locked)return
+  stage='inference engine'
   const wasm=await (await fetch('./wllama.wasm')).blob()
   const url=URL.createObjectURL(new Blob([wasm],{type:'application/wasm'}))
   const m=new LocalEngine({'single-thread/wllama.wasm':url},{suppressNativeLog:true})
+  stage='model startup'
   await m.loadModel([f],{n_ctx:2048,n_batch:128,n_threads:1})
   engine=m;chatStatus='Offline model ready'
+  if(!bundled){
+   try{
+    const cache=await modelStore()
+    await cache.put('./saved-qwen.gguf',new Response(f))
+    localStorage.aiInstalled='yes'
+   }catch{chatStatus='AI ready for this session only. Check browser storage to keep it.'}
+  }
   
- }catch(e){chatStatus='AI could not load. '+String(e.message).slice(0,120)+'. Local actions still work.'}
+ }catch(e){chatStatus='AI could not load ('+stage+'). '+String(e.message).slice(0,120)+'. Local actions still work.'}
  finally{chatBusy=false;updateChat()}
 }
 function chatPrompt(history){
@@ -145,10 +154,10 @@ async function askBrain(spoken=false){
   return
  }
  if(beginVehicle(s))return
- if(!engine&&typeof Phone!=='undefined')await loadBrain('bundled')
+ if(!engine)await loadBrain(await desktopModel())
  if(locked)return
  if(!engine){
-  turns.push({role:'assistant',content:typeof Phone!=='undefined'?chatStatus:'For open-ended answers, select the model file. Expenses, meal tracking, notes and tasks work without it.'})
+  turns.push({role:'assistant',content:portableDS||typeof Phone!=='undefined'||chatStatus.startsWith('AI could')?chatStatus:'Tap Download and start AI above, then send your question again. The download is only needed once.'})
   updateChat();return
  }
  const prompt=chatPrompt(turns)
@@ -168,7 +177,7 @@ async function askBrain(spoken=false){
 }
 
 async function suggestReply(note,field,button){
- if(!engine&&typeof Phone!=='undefined')await loadBrain('bundled')
+ if(!engine)await loadBrain(await desktopModel())
  if(!engine)return alert('Load the offline model in Chat first, then reopen this preview.')
  if(chatBusy||locked)return
  if(field.value&&!confirm('Replace the unsaved text with an offline suggestion?'))return

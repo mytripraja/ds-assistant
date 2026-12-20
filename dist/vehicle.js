@@ -142,7 +142,7 @@ function saveVisit(){
 async function dictate(target,auto=false){
  if(!auto)stopAudio()
  const el=typeof target==='string'?$('#'+target):target
- const R=window.SpeechRecognition||window.webkitSpeechRecognition
+ const R=desktopRecognizer()
  try{
   if(!R||!('processLocally' in R.prototype))throw Error()
   const r=new R()

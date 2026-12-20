@@ -16,3 +16,8 @@ Say “Hey DS, car service complaint” after tapping Listen or type “car serv
 
 ## Android test version
 See android/README.md for build and permissions. The optional Gmail web composer requests the saved sender through authuser. Verify the account before sending. On compatible desktop browsers with an installed LanguageModel API model, type "ask offline" followed by a writing question. This sends only the entered question to the local model and grants it no actions.
+
+## Windows 11 laptop
+See windows/START-HERE.txt. Build the launcher with GOOS=windows GOARCH=amd64 go build -trimpath -o DS.exe windows/main.go. Put dist contents in an adjacent app folder. Supply the verified Qwen3 GGUF described in SETUP.md as app/model.gguf. The Windows launcher binds only to the IPv4 loopback interface. No Windows application signing certificate is included.
+
+On the hosted web version Chat offers a one-time download from Hugging Face after confirmation. Alternatively, choose the existing model file. The verified model is saved to browser Cache Storage if space is available. The browser may evict it. English speech uses the packaged Vosk worker. Other speech languages depend on the browser.

@@ -1,0 +1,11 @@
+DS for Windows 11 (Intel or AMD 64-bit)
+1. Extract the entire ZIP. Keep DS.exe and the app folder together.
+2. Open DS.exe. The launcher is unsigned. Use only files you trust.
+3. Keep its small console window open. In Chrome or Edge open http://127.0.0.1:49627/ if the browser does not open automatically.
+4. Create a local vault. This address has its own storage. To bring over saved records, use Transfer in your old browser version to export, then merge in the new one. No need to move data to test.
+5. Chat > Send works without downloading anything. The first general question may take a while to load. The model can make mistakes.
+6. Choose English on Today, click Listen or Chat > Speak, allow microphone access and wait for Listening. Speak one sentence and pause. Example: I bought dinner for one hundred and eighty rupees. Check Expenses or say Undo. Your audio stays local.
+7. To hear answers, enable Speak replies aloud and make sure Windows has a local English voice. Tamil recognition depends on browser language support.
+8. To quit, lock DS, close the tab, then close the console. Use the same browser profile on future visits. Keep encrypted backups.
+
+No administrator access, cloud login, API key or model selection is required. This program serves application files only to the local computer. It never needs to be opened to your network. External links and email handoffs open separately.

@@ -2,7 +2,7 @@ const fs=require('node:fs'),assert=require('node:assert/strict')
 let heard=false,scheduled
 const localStorage={removeItem(k){delete this[k]},mealAlerts:'on'},elements={},document={querySelector:s=>elements[s]??={},addEventListener(){}},window={},alert=s=>{throw Error(s)},confirm=()=>true
 global.Phone={pending:()=>'',hear:()=>{heard=true},cancel(){},mealSchedule:s=>{scheduled=JSON.parse(s)},microphone:()=>true,notifications:()=>true,speakText(){}}
-const source=['vault','desk','vehicle','phone','connect','actions','app'].map(x=>fs.readFileSync('dist/'+x+'.js','utf8')).join('\n')
+const source=['vault','desk','vehicle','phone','laptop','connect','actions','app'].map(x=>fs.readFileSync('dist/'+x+'.js','utf8')).join('\n')
 eval(source+'\n'+`;(async()=>{
 const e={preventDefault(){},target:[{value:'test-only-password'},{value:'test-only-password'}]}
 e.target.querySelector=()=>({})

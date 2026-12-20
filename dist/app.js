@@ -70,9 +70,9 @@ if(m&&+m[1]>0&&Number.isFinite(+m[1])){reply='Expense saved under Other.';add({k
 else if(t){let d=new Date(day+'T12:00Z');if(/ tomorrow$/i.test(s))d.setUTCDate(d.getUTCDate()+1);let date=d.toISOString().slice(0,10);reply='Task added for '+date+'. Use Calendar for a 9 am alert.';add({kind:'Task',title:t[1].replace(/ tomorrow$/i,''),date})}
 else if(p){let x=matches(p[1])[0];reply=company+' · '+(x?x.title+' '+money(+x.amount)+' on '+x.date:'No price found. Choose a company in Billing.')}
 else if(/^my day/i.test(s))reply=$('.grid').innerText+'\n'+data.filter(x=>x.date<=day&&!x.done&&['Task','Request','Rent','Bill','Insurance','Important','Loan','Recurring','Event'].includes(x.kind)).map(x=>x.title).join(', ')
-else if(typeof Phone!=='undefined'||engine){go('Chat');$('#chatInput').value=s;askBrain();return}
+else if(typeof Phone!=='undefined'||typeof window!=='undefined'){go('Chat');$('#chatInput').value=s;askBrain();return}
 else reply='Nothing saved. Try “remind me to buy paper tomorrow” or “spent 50 on tea”.'
 render()}
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='unlock'||locked)return;if(e.target.dataset.desk)return submitDesk(e.target);let f=e.target,kind=f.dataset.kind,x=Object.fromEntries(new FormData(f));x.title=x.title.trim();if(!x.title||locked)return;if(kind==='Ask')return ask(x.title);if(['Price','Request'].includes(kind))x.company=company;if(kind==='Expense')period=x.date;add({...x,kind})})
 gate()
-if(typeof Phone==='undefined'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>console.warn('Offline shell unavailable'))
+if(!portableDS&&typeof Phone==='undefined'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>console.warn('Offline shell unavailable'))
