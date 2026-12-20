@@ -1,0 +1,9 @@
+;(async()=>{
+let event={preventDefault(){},target:[{value:prompt()},{value:prompt()}]};event.target.querySelector=()=>({})
+await $('#unlock').onsubmit(event)
+tabs.forEach(go);go('Today');add({kind:'Bill',title:'private sample',date:day});add({kind:'Note',title:'temporary'});await queue
+assert(!localStorage.ds.includes('private sample'));assert($('main').innerHTML.includes('private sample'))
+let out;file=(n,s)=>out=s;await backup();assert.equal((await readBackup({text:()=>out})).length,1)
+data=[];gate();await $('#unlock').onsubmit(event);assert.equal(data.length,2)
+calendar('Review',day,'RRULE:FREQ=DAILY;BYHOUR=7');assert(out.includes('T070000'));calendar('Due',day);assert(out.includes('-P1D'));assert.equal(nextDate('2028-01-31',1),'2028-02-29');assert.equal(projection(10000,12,1100).balance,9000);assert.equal(projection(10000,0,1000).count,10);assert.equal(projection(10000,12,100),null);calendar('Meeting',day,'','17:15');assert(out.includes('T171500'));console.log('passed');process.exit()
+})().catch(e=>{console.error(e);process.exit(1)})

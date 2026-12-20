@@ -33,7 +33,7 @@ function stopAudio(){listener?.abort();listener=null;if(recorder?.state==='recor
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();else if(!locked)refresh()})
 function refresh(){if(locked)return;if(data.some(x=>x.expires<=Date.now())||new Date().toDateString()!==new Date(day+'T12:00').toDateString())save()}
 setInterval(refresh,30000)
-function speak(s){let v=window.speechSynthesis?.getVoices().find(x=>x.localService&&x.lang.startsWith('en'));if(v){let u=new SpeechSynthesisUtterance(s);u.voice=v;speechSynthesis.speak(u)}}
+function speak(s){let v=window.speechSynthesis?.getVoices().find(x=>x.localService&&x.lang.startsWith(localStorage.lang==='ta-IN'?'ta':'en'));if(v){let u=new SpeechSynthesisUtterance(s);u.voice=v;speechSynthesis.speak(u)}}
 async function voice(){
 if(listener){stopAudio();$('#reply').textContent='Listening stopped.';return}
 let R=window.SpeechRecognition||window.webkitSpeechRecognition
@@ -46,7 +46,7 @@ r.onresult=e=>{if(listener!==r)return
 let s=e.results[e.resultIndex][0].transcript.trim().replace(/[.?!]+$/,'')
 let m=s.match(/^(?:hey|hi|hello|ஹே|ஹாய்|ஹலோ)[ ,]+(?:d[. ]*s\b|டி *எஸ்)[ ,.]*(.*)/i)
 if(!m)return
-let msg=m[1]||'I’m here. How can I help?'
+let msg=m[1]||(localStorage.lang==='ta-IN'?'வணக்கம், என்ன உதவி வேண்டும்?':'I’m here. How can I help?')
 if(/^(my day|இன்றைய வேலை|இன்று என்ன வேலை|innaiku enna velai|inniku enna velai)$/i.test(m[1])){ask('my day');msg=reply}
 else if(m[1]){$('main input').value=m[1];msg='Check the command and tap Ask.'}
 $('#reply').textContent=msg;speak(msg)}

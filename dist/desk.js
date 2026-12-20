@@ -54,7 +54,7 @@ function accounts(){
  let list=group('Account')
  return '<p>Local labels only. Use nicknames. Never enter passwords, OTPs or full bank numbers.</p>'+formBox('Account','<select name=channel>'+opts(['Bank','Email','WhatsApp'])+'</select>'+field('title','Account nickname'),'Add account')+
  ['Bank','Email','WhatsApp'].map(k=>'<h2>'+k+' · '+list.filter(x=>x.channel===k).length+'</h2>'+list.filter(x=>x.channel===k).map(x=>item(x,k==='Bank'?'Net recorded transactions '+money(group('Transaction').filter(t=>t.account===x.id).reduce((a,t)=>a+Number(t.amount)*(t.direction==='Credit'?1:-1),0)):'Manual handoff')).join('')).join('')+
- '<h2>Bank transactions</h2>'+formBox('Transaction',accountSelect(['Bank'])+field('title','Description')+due('Date')+amt('amount','Amount ₹')+'<select name=direction>'+opts(['Debit','Credit'])+'</select>','Log transaction')+
+ '<h2>Bank transactions</h2><p>Paste a redacted transaction alert to prefill the amount and direction. Check the date and account before saving.</p><textarea id=alertText autocomplete=off placeholder="INR 450 debited"></textarea>'+button('Read locally','parseAlert()')+formBox('Transaction',accountSelect(['Bank'])+field('title','Description')+due('Date')+amt('amount','Amount ₹')+'<select name=direction>'+opts(['Debit','Credit'])+'</select>','Log transaction')+
  group('Transaction').map(x=>item(x,(record(x.account)?.title||'Removed account')+' · '+x.date+' · '+x.direction+' '+money(+x.amount))).join('')
 }
 function accountSelect(kinds){return '<select name=account required><option value="">Choose account</option>'+group('Account').filter(x=>kinds.includes(x.channel)).map(x=>'<option value="'+x.id+'">'+esc(x.channel+' · '+x.title)+'</option>').join('')+'</select>'}
@@ -88,4 +88,15 @@ function submitDesk(f){
  if(x.kind==='Solar'&&group('Solar').some(t=>t.date===x.date&&t.title===x.title))return alert('Already recorded for that plant and day.')
  if(x.kind==='Account'&&group('Account').some(t=>t.channel===x.channel&&t.title===x.title))return alert('Choose a unique nickname.')
  add(x)
+}
+function parseAlert(){
+ const s=$('#alertText').value
+ const m=s.match(/(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.\d{1,2})?)/i)
+ const debit=/\b(debited|spent|withdrawn)\b/i.test(s),credit=/\bcredited\b/i.test(s)
+ if(!m||debit===credit||/\b(otp|pin|password)\b/i.test(s))return alert('No unambiguous transaction found. Enter the transaction manually.')
+ let f=$('[data-desk="Transaction"]')
+ f.elements.amount.value=Number(m[1].replaceAll(',',''))
+ f.elements.direction.value=credit?'Credit':'Debit'
+ $('#alertText').value=''
+ f.elements.title.focus()
 }
