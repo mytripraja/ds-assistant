@@ -4,7 +4,7 @@ const tabs=['Today','Vehicle','Routines','Domains','Tasks','Notes','Billing','Ex
 function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render()}
 function go(p){stopAudio();page=p;reply='';render()}
 function add(x){if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
-function file(name,s,type='text/plain'){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+function file(name,s,type='text/plain'){if(typeof Phone!=='undefined')return Phone.saveFile(name,s);let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 function calendar(t,d,repeat='',time){
 if(!confirm('Export a calendar event? Your calendar provider may sync its contents.'))return
 let stamp=time?'T'+time.replace(':','')+'00':null;stamp=stamp?d.replaceAll('-','')+stamp:d.replaceAll('-','')+(repeat.includes('BYHOUR=21')?'T210000':repeat.includes('BYHOUR=7')?'T070000':'T090000')
@@ -36,9 +36,11 @@ let duePayments=schedule().filter(x=>x.date<=new Date(Date.parse(day)+7*86400000
 if(duePayments.length)html=html.replace('</section>','</section><h2>Payments due through next week</h2>'+duePayments.map(scheduledRow).join(''))
 }
 if(page==='Today')html=html.replace('</section>',()=>'</section>'+dailySummary())
+if(page==='Today'&&globalThis.LanguageModel)html+='<p>For local writing help, start a command with “ask offline”. Requires an installed browser language model.</p>'
+if(page==='Today'&&typeof Phone!=='undefined')html=html.replace('</section>',()=>'</section>'+phonePanel())
 let panel={Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
 if(panel)html+=panel()
-$('main').innerHTML=html;if(page==='Billing')prices('');$('nav').innerHTML+=button('Lock','lock()');addVoiceControls()
+$('main').innerHTML=sharedPanel()+html;if(page==='Billing')prices('');$('nav').innerHTML+=button('Lock','lock()');addVoiceControls()
 }
 function check(i){let key=month+i;if(data.some(x=>x.key===key)){data=data.filter(x=>x.key!==key);save()}else add({key})}
 function matches(s){return data.filter(x=>x.kind==='Price'&&x.company===company&&x.title.toLowerCase().includes(s.toLowerCase())).sort((a,b)=>b.date.localeCompare(a.date))}
@@ -54,7 +56,10 @@ try{await navigator.share({files:[f]});b.textContent='Shared to app · verify de
 }}
 async function restore(f){if(!f||locked)return;try{let a=await readBackup(f);if(!Array.isArray(a)||a.some(x=>typeof x.id!=='string'||x.audio||x.expires)||!a.every(x=>/^[a-f0-9-]{36}$/.test(x.id)&&(typeof x.key==='string'||(typeof x.title==='string'&&typeof x.date==='string'&&(!x.amount||Number.isFinite(+x.amount))))))throw Error();if(confirm('Replace all local records with this backup?')){data=[...a,...data.filter(x=>x.expires)];save()}}catch{alert('Could not restore backup')}}
 function ask(s){
-if(beginVehicle(s))return
+if(/^ask offline /i.test(s)&&globalThis.LanguageModel){
+ reply='Thinking on device…';render();localReply(s.slice(12));return
+}
+if(clockCommand(s)||beginVehicle(s))return
 s=s.replace(/^(இன்றைய வேலை|இன்று என்ன வேலை|innaiku enna velai|inniku enna velai)$/i,'my day').replace(/^(நாளை|naalai|naalaiku) (.+)$/i,'remind me to $2 tomorrow')
 
 let m=s.match(/^spent ₹?([0-9]+(?:\.\d{1,2})?) (?:on )?(.+)/i),t=s.match(/^remind me to (.+)/i),p=s.match(/^price of (.+)/i)
@@ -66,4 +71,4 @@ else reply='Nothing saved. Try “remind me to buy paper tomorrow” or “spent
 render()}
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='unlock'||locked)return;if(e.target.dataset.desk)return submitDesk(e.target);let f=e.target,kind=f.dataset.kind,x=Object.fromEntries(new FormData(f));x.title=x.title.trim();if(!x.title||locked)return;if(kind==='Ask')return ask(x.title);if(['Price','Request'].includes(kind))x.company=company;if(kind==='Expense')period=x.date;add({...x,kind})})
 gate()
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>console.warn('Offline shell unavailable'))
+if(typeof Phone==='undefined'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>console.warn('Offline shell unavailable'))

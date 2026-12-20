@@ -20,5 +20,11 @@ assert(vehiclePage().includes(sample.sender))
 clearRecipient();assert.equal($('#to').value,'')
 await queue
 assert(!localStorage.ds.includes(sample.plate))
+globalThis.Phone={pending:()=>'<script>dummy</script>',alarm:(h,m)=>assert.deepEqual([h,m],[7,15])}
+assert(sharedPanel().includes('&lt;script>'))
+$('#clockTime').scrollIntoView=()=>{}
+assert(clockCommand('wake me with an alarm at 7:15 AM'))
+setClock()
+delete globalThis.Phone
 console.log('passed');process.exit()
 })().catch(e=>{console.error(e);process.exit(1)})

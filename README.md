@@ -13,3 +13,6 @@ DS does not read inboxes, bank accounts or iSolarCloud. Draft approval opens an 
 Say “Hey DS, car service complaint” after tapping Listen or type “car service complaint”. Guided voice asks about missing fields using installed local speech voices and recognition. Without a local voice, use the visible prompts and individual Dictate buttons. Verify the branch, number, recipient and dictated wording before saving. The single saved vehicle profile is separate from complaint history. Remove older drafts separately to forget their contents.
 
 “Pick up my car tomorrow at 5 PM” prefills a local reminder. Review and save, then export to Calendar. Search requires approval and opens Google. The mail handoff uses the device’s default email composer. Select the intended Gmail account there. No Gmail API, automatic sending, browsing or provider credentials are used.
+
+## Android test version
+See android/README.md for build and permissions. The optional Gmail web composer requests the saved sender through authuser. Verify the account before sending. On compatible desktop browsers with an installed LanguageModel API model, type "ask offline" followed by a writing question. This sends only the entered question to the local model and grants it no actions.

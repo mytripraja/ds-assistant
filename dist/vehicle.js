@@ -114,7 +114,7 @@ ${p.name}`}
 }
 function openComplaint(id){
  const x=record(id)
- $('#reviewBox').innerHTML='<div class=card><p>Preferred sender · '+esc(x.sender)+'<br>To · '+esc(x.to)+'</p><label>Subject<input id=subject value="'+esc(x.title)+'"></label><label>Message<textarea rows=16 id=letter>'+esc(x.body)+'</textarea></label>'+act('Save changes','editComplaint',x)+act('Review and approve','handoffComplaint',x)+'</div>'
+ $('#reviewBox').innerHTML='<div class=card><p>Preferred sender · '+esc(x.sender)+'<br>To · '+esc(x.to)+'</p><label>Subject<input id=subject value="'+esc(x.title)+'"></label><label>Message<textarea rows=16 id=letter>'+esc(x.body)+'</textarea></label>'+act('Save changes','editComplaint',x)+act('Review in mail app','handoffComplaint',x)+act('Approve Gmail draft handoff','composeGmail',x)+'</div>'
  addVoiceControls();$('#reviewBox').scrollIntoView()
 }
 function editComplaint(id){
