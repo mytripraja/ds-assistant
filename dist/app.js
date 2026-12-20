@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2})
 let data=[],page='Today',company='Dad',day='',month='',period='',reply=''
-const tabs=['Today','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
+const tabs=['Today','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
 function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render()}
 function go(p){stopAudio();page=p;reply='';render()}
 function add(x){if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
@@ -35,7 +35,8 @@ html=html.replace('<form data-kind="Ask">','<select aria-label="Offline speech" 
 let duePayments=schedule().filter(x=>x.date<=new Date(Date.parse(day)+7*86400000).toISOString().slice(0,10))
 if(duePayments.length)html=html.replace('</section>','</section><h2>Payments due through next week</h2>'+duePayments.map(scheduledRow).join(''))
 }
-let panel={Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
+if(page==='Today')html=html.replace('</section>',()=>'</section>'+dailySummary())
+let panel={Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
 if(panel)html+=panel()
 $('main').innerHTML=html;if(page==='Billing')prices('');$('nav').innerHTML+=button('Lock','lock()')
 }
