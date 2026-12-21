@@ -169,6 +169,12 @@ function cloudSwitch(){
 }
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
 async function sendCloud(message,selected=provider,spoken=false){
+ const prior=turns.at(-2)
+ const include=prior?.source===selected&&prior.role==='assistant'&&$('#includeReply')?.checked
+ if(include){
+  message='Previous answer: '+prior.content+'\nFollow-up: '+message
+  if(new TextEncoder().encode(message).length>1200)return alert('This answer is too long to include. Uncheck the box and quote the part you need.')
+ }
  let ready=false
  try{ready=(await api('status')).ai}catch{}
  if(!ready){
@@ -178,11 +184,11 @@ async function sendCloud(message,selected=provider,spoken=false){
   }
   return
  }
- if(locked||!confirm('Send only this message to '+selected+'? Check for private details.\n\n'+message))return
+ if(locked||!confirm((include?'Send this answer and follow-up to ':'Send only this message to ')+selected+'? Check for private details.\n\n'+message))return
  chatBusy=true;updateChat()
  try{
   const a=await api('chat','POST',{message,provider:selected})
-  if(!locked){turns.push({role:'assistant',content:a.answer});if(page==='Chat'&&!document.hidden&&(spoken||autoRead))readLast()}
+  if(!locked){turns.push({role:'assistant',content:a.answer,source:selected});if(page==='Chat'&&!document.hidden&&(spoken||autoRead))readLast()}
  }catch(e){
   if(!locked)turns.push({role:'assistant',content:edgeHost?(e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
  }finally{chatBusy=false;updateChat()}

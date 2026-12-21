@@ -21,6 +21,11 @@ with sync_playwright() as p:
  assert 'Vanakkam' in ask('Hello, how are you?')
  ask('Daily report')
  ask('What about yesterday?')
+ assert 'Same amount' in ask('Compare them')
+ ask('wifi bill remind pannu')
+ ask('naalaiku kaalai 9 manikku')
+ assert tab.evaluate('talk.review.record.time')=='09:00'
+ tab.locator('#talkReview').get_by_text('Discard').click()
  assert tab.evaluate('talk.review===null && talk.topic==="spending"')
  assert 'Who should' in ask('Draft an email')
  assert 'What should' in ask('test at example dot com')
@@ -32,4 +37,15 @@ with sync_playwright() as p:
  tab.get_by_text('Save and open Tasks').click()
  assert tab.evaluate('talk===null && page==="Tasks"')
  assert 'Wi-Fi' in tab.locator('body').inner_text()
+ tab.evaluate('''async()=>{
+  window.sent=[]
+  api=async(path,method,body)=>{if(path==='status')return {ai:true};sent.push(body.message);return {answer:"sample reply"}}
+  cloudAI=true;provider="Gemini";turns=[];go('Chat')
+  for(const q of ['Explain rain','Explain snow','Compare']){
+   if(q==='Compare')document.querySelector('#includeReply').checked=true
+   document.querySelector('#chatInput').value=q
+   await askBrain()
+  }
+ }''')
+ assert tab.evaluate('sent')==['Explain rain','Explain snow','Previous answer: sample reply\nFollow-up: Compare']
  b.close()

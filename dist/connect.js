@@ -84,9 +84,11 @@ function extractContacts(){
 
 let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=brainInfo()
 function chatPage(){
- return talkPanel()+voiceDeck()+recordingControls()+whisperPanel()+'<details class="card"><summary>Messages, calls, notes and rent</summary><p>Try “WhatsApp to 9876543210 saying I will call later”, “email to name@example.com saying Please send the bill”, “call” followed by a number, “notepad buy milk”, “alarm at 7 am”, “schedule meeting tomorrow at 5 pm” or “rent report”.</p><div class=row>'+['Drafts','Accounts','Planner','Inbox','Rent'].map(p=>button(p,"go('"+p+"')")).join('')+'</div></details>'+phrasePanel()+cloudSwitch()+reminderSettings()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
- (cloudAI?'<p>Only the message you approve goes to the selected provider. Your vault stays private.</p><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a>':modelControls())+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
- '<div class=card><p role=status id=voiceReview></p><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak offline','offlineChat()')+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+mobileControls()
+ const previous=turns.at(-1)
+ const context=cloudAI&&previous?.role==='assistant'&&previous.source===provider?'<label class=includeReply><input type=checkbox id=includeReply> Include the previous '+esc(provider)+' answer for this follow-up</label>':''
+ return talkPanel()+cloudSwitch()+'<div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
+ context+'<div class=card><p role=status id=voiceReview></p><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak offline','offlineChat()')+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+'<details class="card aiSettings"><summary>AI setup and reminders</summary>'+reminderSettings()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
+ (cloudAI?'<p>Only the message you approve goes to the selected provider. Your vault stays private.</p><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a>':modelControls())+'</div></details>'+voiceDeck()+recordingControls()+whisperPanel()+'<details class="card"><summary>Messages, calls, notes and rent</summary><p>Try “WhatsApp to 9876543210 saying I will call later”, “email to name@example.com saying Please send the bill”, “call” followed by a number, “notepad buy milk”, “alarm at 7 am”, “schedule meeting tomorrow at 5 pm” or “rent report”.</p><div class=row>'+['Drafts','Accounts','Planner','Inbox','Rent'].map(p=>button(p,"go('"+p+"')")).join('')+'</div></details>'+phrasePanel()+mobileControls()
 }
 function clearBrain(){
  if(chatBusy)return
@@ -262,7 +264,7 @@ function talkPanel(){
  }).join('')
  return '<section class="card conversation"><div class=voiceStage><span>On device</span><div class=soundWave aria-hidden=true>'+wave+'</div><b>Talk to DS</b><p>Ask “What’s next?” or “Draft an email”.</p><div id=talkActions>'+button('Start conversation','startTalk()')+'</div></div>'+
  '<p id=talkStatus role=status>With Whisper, DS listens again after each reply. Replies may be spoken aloud. Say “stop” to end.</p>'+
- '<div id=talkBody hidden><div id=talkLog></div><div id=talkReview></div><form id=talkForm onsubmit="event.preventDefault();event.stopPropagation();typedTurn()"><input aria-label="Conversation input" id=talkInput maxlength=850 placeholder="Ask or answer here"><button>Ask DS</button></form></div></section>'
+ '<div id=talkBody hidden><div id=talkLog></div><div id=nextQuestions></div><div id=talkReview></div><form id=talkForm onsubmit="event.preventDefault();event.stopPropagation();typedTurn()"><input aria-label="Conversation input" id=talkInput maxlength=850 placeholder="Ask or answer here"><button>Ask DS</button></form></div></section>'
 }
 function talkActive(t){return !!t&&talk===t&&!locked&&!document.hidden&&page==='Chat'&&!!$('#talkBody')}
 function endTalk(message='Conversation ended.'){
@@ -285,6 +287,7 @@ function startTalk(){
  const t=talk={voice:whisperEnabled()&&!installingSpeech,topic:'day',history:[]}
  t.limit=setTimeout(()=>{if(talk===t)endTalk('Four-minute session ended. Start again to continue.')},240000)
  $('#talkBody').hidden=false
+ suggestTurns(['My day','Daily report','Draft an email','Remind me'])
  $('#talkActions').innerHTML=button('End conversation','endTalk()')
  $('#talkBody').scrollIntoView?.({block:'center'})
  $('#talkInput').oninput=()=>{if(talkActive(t)&&t.voice)pauseTalk(t,'Typing mode. Press Resume voice to listen again.')}
@@ -320,6 +323,7 @@ function answerTurn(t,text){
  if(!talkActive(t))return
  t.last=text
  talkLine(t,'assistant',text)
+ suggestTurns(t.pending?['Cancel']:t.topic==='spending'?['What about yesterday?','Compare them','My day']:t.topic==='priority'?['Next','My day']:['What about tomorrow?','Daily report','What’s next?'])
  if(!t.voice||t.review)return
  const synth=window.speechSynthesis
  const lang=/[஀-௿]/.test(text)?'ta':'en'
@@ -339,6 +343,16 @@ function answerTurn(t,text){
  u.voice=voice;u.lang=voice.lang;u.onend=again;u.onerror=again
  t.speechTimeout=setTimeout(()=>{if(talkActive(t))pauseTalk(t,'Playback timed out. Resume when ready.')},60000)
  synth.speak(u)
+}
+function suggestTurns(items){
+ const panel=$('#nextQuestions')
+ panel.replaceChildren()
+ for(const q of items){
+  const b=document.createElement('button')
+  b.textContent=q
+  b.onclick=()=>{const field=$('#talkInput');if(field.value.trim()||chatBusy)return;field.value=q;typedTurn()}
+  panel.append(b)
+ }
 }
 function typedTurn(){
  const t=talk
@@ -378,6 +392,7 @@ function planTurn(t,raw){
  }else if(!p){
   const msg=text.match(/^(?:(?:draft|send|write|compose) (?:an? )?)?(whats ?app|e-?mail|mail)(?: message)?(?: to (.+?))?(?: saying (.+))?$/i)
   if(msg)t.pending={kind:'Draft',channel:/^w/i.test(msg[1])?'WhatsApp':'Email',title:msg[2]||'',body:msg[3]||''}
+  else if(/(?:remind pannu|நினைவூட்டு)$/i.test(text))t.pending={kind:'Task',title:text.replace(/(?:remind pannu|நினைவூட்டு)$/i,'').trim()}
   else if(/^remind me(?: to)?(?: |$)/i.test(text))t.pending={kind:'Task',title:text.replace(/^remind me(?: to)?\s*/i,'')}
   else if(/^(?:take a note|note|notepad) /i.test(text))return {record:{kind:'Memo',title:text.replace(/^(?:take a note|note|notepad) /i,''),date:day},route:'Planner'}
  }
@@ -393,13 +408,19 @@ function planTurn(t,raw){
   if(p&&!x.title)x.title=text
   if(!x.title)return {answer:'What should I remind you about?'}
   const details=p?text:x.title
-  const w=readWhen(details)
+  const w=readWhen(details.replace(/(kaalai|kalai|காலை|maalai|malai|மாலை) (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven)(?: manikku| maniku| மணிக்கு)?(?!\w| [ap]m)/i,(match,part,h)=>+h===12?match:h+(/^(kaalai|kalai|காலை)$/i.test(part)?' am':' pm')))
   if(w.date)x.date=w.date
   if(w.time)x.time=w.time
   if(!x.date||!x.time)return {answer:!x.date&&!x.time?'When? Say “tomorrow at nine AM”, for example.':!x.date?'Which day? Say today or tomorrow.':'What time? Include AM or PM.'}
   if(!(new Date(x.date+'T'+x.time)>new Date())||new Date(x.date+'T00:00Z').toISOString().slice(0,10)!==x.date){delete x.time;delete x.date;return {answer:'Choose a future day and time.'}}
   t.pending=null
   return {record:x,route:'Tasks'}
+ }
+ if(/^(?:what about |and )?(?:yesterday|நேற்று|nethu)$/i.test(text)&&t.topic==='spending')return {answer:dailyReview(offsetDate(day,-1))}
+ if(/^(?:compare|compare them|difference|how much more|evlo difference|எவ்வளவு வித்தியாசம்)$/i.test(text)&&t.topic==='spending'){
+  const sum=d=>total(group('Expense').filter(x=>x.date===d))
+  const today=sum(day),yesterday=sum(offsetDate(day,-1)),diff=today-yesterday
+  return {answer:'Today '+money(today)+', yesterday '+money(yesterday)+'. '+(diff?money(Math.abs(diff))+(diff>0?' more':' less')+' today.':'Same amount both days.')}
  }
  const answer=talkRead(t,text)
  if(answer)return {answer}
@@ -422,6 +443,7 @@ function handleTurn(t,raw){
  talkLine(t,'user',raw)
  const result=planTurn(t,raw)
  if(result.answer)return answerTurn(t,result.answer)
+ suggestTurns([])
  t.review=result
  if(result.draft&&engine&&!cloudAI&&!chatBusy&&/^(what|why|how|where|when|who|explain|tell me about|என்ன|எப்படி|ஏன்)(?: |$)/i.test(raw.trim()))return askTalkModel()
  const x=result.record

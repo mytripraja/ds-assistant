@@ -201,3 +201,9 @@ body:not(.light) nav button.on{background:#b3a5ff;color:#16132f}
 body:not(.light) main .grid .card .metric{color:#384679}
 body:not(.light) main .grid .card:nth-child(3) .metric{color:#197760}
 body:not(.light) main #history .card b{color:#c5baff}
+#nextQuestions{display:flex;justify-content:center;flex-wrap:wrap;margin:10px 0}
+#nextQuestions button{background:#ffffff12;color:white;border:1px solid #ffffff48;border-radius:22px;padding:8px 13px}
+.includeReply{display:flex;align-items:center;gap:10px;padding:12px}
+.includeReply input{width:20px;flex:none;height:20px}
+#history:not(:empty){max-height:50dvh;overflow:auto;scroll-padding:12px}
+#history>.card:last-child{margin-bottom:4px}

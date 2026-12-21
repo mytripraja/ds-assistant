@@ -42,7 +42,7 @@ if(page==='Today'&&typeof Phone!=='undefined')html=html.replace('</section>',()=
 let panel={Chat:chatPage,Inbox:inbox,Transfer:()=>cloudPanel()+transfer(),Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
 if(panel)html+=panel()
 if(page==='Today')html=html.replace('</section>',()=>'</section>'+'<div class=overview>'+priorityPanel()+spendingWeek()+'</div>').replace('<h2>Upcoming</h2>',button('Reminder schedule',"go('Routines')")+'<h2>Upcoming</h2>')
-$('main').innerHTML=sharedPanel()+decorate(html);if(page==='Billing')prices('');addVoiceControls();if(page==='Routines'&&typeof Phone!=='undefined'&&Phone.reminderPlan)phoneSchedule()
+$('main').innerHTML=sharedPanel()+decorate(html);if(page==='Chat'&&$('#history'))$('#history').scrollTop=$('#history').scrollHeight;if(page==='Billing')prices('');addVoiceControls();if(page==='Routines'&&typeof Phone!=='undefined'&&Phone.reminderPlan)phoneSchedule()
 }
 function check(i){let key=month+i;if(data.some(x=>x.key===key)){data=data.filter(x=>x.key!==key);save()}else add({key})}
 function matches(s){return data.filter(x=>x.kind==='Price'&&x.company===company&&x.title.toLowerCase().includes(s.toLowerCase())).sort((a,b)=>b.date.localeCompare(a.date))}
