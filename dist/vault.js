@@ -15,12 +15,27 @@ localStorage.removeItem('daybook');planSync()
 }).catch(()=>alert('Save failed. Check storage or close other DS tabs. Recent changes may be lost.'))
 }
 let salt=revision?bytes(JSON.parse(revision).salt):crypto.getRandomValues(bytes(16))
-function gate(){
+async function checkNewDevice(){
+ if(revision||(!edgeHost&&!globalThis.location?.hostname?.endsWith('.pages.dev')))return true
+ try{
+  if(!edgeHost)throw Error()
+  const status=await api('status')
+  if(status.sync===true)return true
+ }catch{}
+ $('main').innerHTML='<section class=welcome>'+scenery()+'<div><small>DS / PRIVATE</small><h1>Owner access</h1></div></section><section class=entry><h2>Verify this device</h2><p>Sign in with the owner Google account before setting up a vault. First setup requires internet access.</p><a href="https://assistant.deepusiva.com/login">Continue with Google</a></section>'
+ return false
+}
+async function gate(){
+ if(!revision&&(edgeHost||globalThis.location?.hostname?.endsWith('.pages.dev'))){
+  $('main').textContent='Verifying owner access…'
+  if(!await checkNewDevice())return
+ }
 $('main').innerHTML=lockScreen()
 $('#unlock').onsubmit=async e=>{
 e.preventDefault();let f=e.target
 if(!revision&&f[0].value!==f[1].value)return alert('Passphrases differ')
 f.querySelector('button').disabled=true
+if(!revision&&!await checkNewDevice())return
 try{
 let base=await crypto.subtle.importKey('raw',enc.encode(f[0].value),'PBKDF2',false,['deriveKey'])
 key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])

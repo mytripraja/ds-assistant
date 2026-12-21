@@ -79,13 +79,14 @@ function solar(){
  return '<h2>Daily solar report</h2><div class=card>Today<strong>'+(today.length?sum(today)+' kWh':'No reading')+'</strong>Month to date · '+sum(readings.filter(x=>x.date.startsWith(month)&&x.date<=day))+' kWh</div><p>Enter daily generation from iSolarCloud for each plant. Live monitoring is disconnected.</p>'+formBox('Solar',field('title','Plant')+due('Generation date')+amt('kwh','Daily kWh','0'),'Save reading')+readings.map(x=>item(x,x.date+' · '+x.kwh+' kWh')).join('')
 }
 function toolsPage(){
- return handoffs()+'<h2>Event or function</h2>'+formBox('Event',field('title','Event name')+due('Date')+field('time','Local time','time'),'Save event')+group('Event').map(x=>item(x,x.date+' · '+x.time,act('Calendar','eventDate',x))).join('')+
+ return planningTools()+handoffs()+'<h2>Event or function</h2>'+formBox('Event',field('title','Event name')+due('Date')+field('time','Local time','time'),'Save event')+group('Event').map(x=>item(x,x.date+' · '+x.time,act('Calendar','eventDate',x))).join('')+
  '<h2>Notepad</h2>'+formBox('Memo','<textarea required name=title placeholder="Keep a permanent note"></textarea>','Save note')+group('Memo').map(x=>item(x,x.date,act('Save text file','noteFile',x))).join('')
 }
 function submitDesk(f){
  let x={date:day,...Object.fromEntries(new FormData(f)),kind:f.dataset.desk}
  x.title=x.title.trim()
  if(!x.title)return
+ if(['TripBudget','ComparePlans','SavingPlan'].includes(x.kind))return calculatePlan(f,x)
  if(x.kind==='Invoice'){
   x.company=company
   if(!x.date.startsWith(ledgerMonth()+'-'))return alert('Choose a date in the selected invoice month.')
@@ -459,4 +460,33 @@ function exportBills(){
  const quote=s=>'"'+String(s).replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"'
  const lines=invoiceList(company,ledgerMonth()).map(x=>[x.date,x.title,x.taxable,x.cgst,x.sgst,x.igst,x.done?'Checked':'Pending'].map(quote).join(','))
  file(company+'-'+ledgerMonth()+'-review.csv',['Date,Invoice,Taxable,CGST,SGST,IGST,Review',...lines].join('\r\n'),'text/csv')
+}
+
+function planningTools(){
+ const count=(name,label,max)=>field(name,label,'number','min="1" max="'+max+'" step="1"')
+ const panel=(kind,title,fields)=>'<details class=card><summary>'+title+'</summary>'+formBox(kind,fields,'Calculate')+'<div role=status></div></details>'
+ return panel('TripBudget','Plan a trip',field('title','Destination')+due('Departure')+count('days','Days',365)+count('people','Travellers',100)+amt('budget','Total budget ₹')+amt('fixed','Group transport and stay ₹','0'))+
+ panel('ComparePlans','Compare two offers',field('title','Product or service')+count('months','Months',600)+['A','B'].map(k=>amt('initial'+k,k+' · upfront ₹','0')+amt('monthly'+k,k+' · monthly ₹','0')).join(''))+
+ panel('SavingPlan','Plan a savings goal',field('title','Goal')+amt('target','Target ₹')+amt('saved','Already saved ₹','0')+count('months','Months remaining',600))
+}
+function calculatePlan(f,x){
+ const out=f.nextElementSibling
+ let report
+ if(x.kind==='TripBudget'){
+  const left=x.budget-x.fixed
+  report=x.date+' to '+offsetDate(x.date,+x.days-1)+' · '+x.people+' travellers · '+money(+x.budget)+' budget. '+(left<0?'Over budget by '+money(-left):money(left)+' remaining, about '+money(left/x.people/x.days)+' per person per day.')
+ }else if(x.kind==='ComparePlans'){
+  const a=+x.initialA+x.months*x.monthlyA,b=+x.initialB+x.months*x.monthlyB
+  report=x.months+' months · A '+money(a)+' · B '+money(b)+'. '+(Math.abs(a-b)<.005?'Equal cost.':(a<b?'A':'B')+' saves '+money(Math.abs(a-b))+'.')
+ }else{
+  const left=Math.max(0,x.target-x.saved)
+  report=money(+x.saved)+' saved of '+money(+x.target)+'. '+(left?money(Math.ceil(left/x.months))+' per month for '+x.months+' months, excluding interest.':'Goal reached.')
+ }
+ const note=x.title+' · '+report
+ out.textContent=note+' '
+ const saveButton=document.createElement('button')
+ saveButton.textContent='Save to Notepad'
+ saveButton.onclick=()=>{if(!locked&&out.isConnected)add({kind:'Memo',title:note,date:day})}
+ out.append(saveButton)
+ f.oninput=()=>out.replaceChildren()
 }

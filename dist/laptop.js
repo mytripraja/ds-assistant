@@ -354,11 +354,12 @@ function recordingControls(){
  if(!edgeHost)return ''
  return '<div class="speechTools"><strong>Cloud dictation · Groq Whisper Large v3</strong><select id="speechLang" onchange="localStorage.dsClipLang=this.value" aria-label="Recording language"><option value="en">English</option><option value="ta" '+(localStorage.dsClipLang==='ta'?'selected':'')+'>தமிழ்</option><option value="auto" '+(localStorage.dsClipLang==='auto'?'selected':'')+'>Mixed / Tanglish</option></select>'+button('Record voice','captureClip()')+'<div id="clipBar" role="status">Record up to 30 seconds. Only approved clips go to Groq.</div></div>'
 }
-async function captureClip(){
+async function captureClip(testOnly=false){
  if(locked||chatBusy||document.hidden)return
  stopAudio()
  const bar=$('#clipBar'),field=$('#chatInput'),lang=$('#speechLang').value
- if(!googleOK){bar.textContent='Sign in with Google first.';return}
+ if(!testOnly&&!googleOK){bar.textContent='Sign in with Google first.';return}
+ bar.scrollIntoView?.({block:'center'})
  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(m=>window.MediaRecorder?.isTypeSupported(m))
  if(!mime){bar.textContent='Recording unavailable. Try Edge or Chrome.';return}
  let stream,rec,url,timer,done=false
@@ -389,6 +390,10 @@ async function captureClip(){
    if(clip.size<500){mic.abort();bar.textContent='No audio. Try speaking closer to your microphone.';return}
    const audio=document.createElement('audio');audio.controls=true;audio.src=url=URL.createObjectURL(clip)
    bar.textContent='Review this clip before sharing it. ';bar.append(audio)
+   if(testOnly){
+    bar.textContent='Local playback only. If speech is faint or distorted, choose another microphone.'
+    bar.append(audio);control('Clear test',()=>mic.abort());return
+   }
    control('Send audio to Groq for transcription',async()=>{
     if(!valid())return
     audio.pause()
@@ -406,9 +411,9 @@ async function captureClip(){
   }
   rec.start()
   const finish=()=>{if(rec.state==='recording')rec.stop();release()}
-  bar.textContent='● Recording locally… '
+  bar.textContent=testOnly?'Speak for five seconds. Nothing is uploaded. ':'● Recording locally… '
   control('Stop and review',finish);control('Cancel',()=>mic.abort())
-  timer=setTimeout(finish,30000)
+  timer=setTimeout(finish,testOnly?5000:30000)
  }catch{mic.abort();bar.textContent='Could not record. Check your microphone permission and input device.'}
 }
 
@@ -421,7 +426,7 @@ function whisperPanel(){
  const enabled=whisperEnabled()
  return '<section class="card"><strong>Whisper Base · Offline dictation</strong><p>English and Tamil on this device. For mixed speech try Auto. Tap Speak offline or say “Hey DS”, pause for the tone, then speak. The draft stays editable.</p><div class=row>'+
  (enabled?'<select aria-label="Offline dictation language" onchange="localStorage.dsVoiceLang=this.value">'+[['en','English'],['ta','தமிழ்'],['auto','Auto · mixed']].map(([v,t])=>'<option value="'+v+'" '+((localStorage.dsVoiceLang||'en')===v?'selected':'')+'>'+t+'</option>').join('')+'</select>'+button('Speak offline','offlineChat()')+button('Use basic speech','setWhisper(false)'):'<button type=button id=speechSetup onclick="setWhisper(true)">'+(installingSpeech?'Pause download':setupMessage?'Resume setup':'Enable Whisper · ~100 MB')+'</button>')+
- button('Choose microphone','chooseMic()')+'<span id=micChoice></span></div><progress id=speechProgress aria-label="Whisper setup" max=100 value="'+setupPercent+'" style="width:100%;height:18px;accent-color:#5144cc" '+(enabled||!setupMessage?'hidden':'')+'></progress><p role=status id=whisperStatus>'+(enabled?'Whisper selected. Wait for “Speak now” before starting.':setupMessage||'Optional download from this site. Audio stays on your device.')+'</p></section>'
+ button('Choose microphone','chooseMic()')+button('Test microphone','captureClip(true)')+'<span id=micChoice></span></div><progress id=speechProgress aria-label="Whisper setup" max=100 value="'+setupPercent+'" style="width:100%;height:18px;accent-color:#5144cc" '+(enabled||!setupMessage?'hidden':'')+'></progress><p role=status id=whisperStatus>'+(enabled?'Whisper selected. Wait for “Speak now” before starting.':setupMessage||'Optional download from this site. Audio stays on your device.')+'</p></section>'
 }
 function voiceStatus(message){
  const bar=$('#whisperStatus')
@@ -431,7 +436,7 @@ function dropRecognizer(){
  dictationWorker?.terminate()
  dictationWorker=null
 }
-function runWhisper(audio){
+function runWhisper(audio,lang=localStorage.dsVoiceLang||'en'){
  return new Promise((resolve,reject)=>{
   const w=dictationWorker??=new Worker('/voice-v1/recognize.js',{type:'module'})
   const fail=()=>{clearTimeout(timer);if(w===dictationWorker)dropRecognizer();reject(Error('Speech model unavailable'))}
@@ -443,7 +448,7 @@ function runWhisper(audio){
    w.onmessage=w.onerror=null
    resolve(e.data)
   }
-  w.postMessage({audio,lang:localStorage.dsVoiceLang||'en'},audio?[audio.buffer]:[])
+  w.postMessage({audio,lang},audio?[audio.buffer]:[])
  })
 }
 const whisperMeta=[[1355, "de8b6e1f4a643b925cdef0ac72b5e1d6b44ae294a6317b928421cc9283e70895"], [876754, "13746ae88695b62e431fc5ebe3beb10a080d2081406047670639ce8c10a9ba25"], [44484, "08fb86ec433c78bfb032c5d84a68b8e8e5a8d81268fa39e24314179a5767a5b9"], [21596019, "c46655e8a94afc45338d4cb2b840475f88e5012d524509916e505079c00bfa39"], [2243, "f4d0608f7d918166da7edb3e188de5ef1bfe70d9802e785d271fd88111e9cf4b"], [3832, "61070cf8de25b1e9256e8e102ded49d8d24a8369ed36ef84fdf21549e68125a0"], [2480466, "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566"], [282682, "2e036e4dbacfdeb7242c7d4ec4149f4a16e86026048f94d1637e3a8ee9c6a573"], [339, "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"], [23201314, "5862993336bf33acd23736071aae2b32261d3b1b2f37780194460d4ef974dd46"], [18874368, "eeaa34002b42ad63897998e428bbed4e3ae3b7a19f8843c29e393faba02c4493"], [18874368, "891369bef8b0ae333a803e499da318d8ce0f443e093343221e07339ac2f1f056"], [15944579, "fe6fe524506f8e1fffabf358fb715ed653e47fa3d1b2959ac6088f50471ffce3"]]
@@ -585,13 +590,18 @@ async function whisperDictate(wakeMic,conversation=null){
   listener=mic
   showMic('Transcribing on this device…')
   try{
-   const result=await runWhisper(input)
+   const retry=localStorage.dsVoiceLang==='auto'?null:input.slice()
+   let result=await runWhisper(input)
+   if(active()&&retry&&(!result.text?.trim()||/^\[.*\]$|^\(.*\)$/.test(result.text.trim()))){
+    showMic('Retrying locally with automatic language detection…')
+    result=await runWhisper(retry,'auto')
+   }
    if(!active())return
    const text=result.text?.trim()
    if(conversation){
     listener=null;showMic('')
     if(!text||/^\[.*\]$|^\(.*\)$/.test(text))return pauseTalk(conversation,'No clear speech. Resume when ready.')
-    return handleTurn(conversation,text)
+    return handleTurn(conversation,correctedSpeech(text))
    }
    if(!text||/^\[.*\]$|^\(.*\)$|^(?:cancel|stop listening)[.!]?$/i.test(text)){voiceStatus('No draft added. Try again.');return}
    const prior=field.value.trim()

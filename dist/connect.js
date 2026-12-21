@@ -86,9 +86,15 @@ let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=brainInfo()
 function chatPage(){
  const previous=turns.at(-1)
  const context=cloudAI&&previous?.role==='assistant'&&previous.source===provider?'<label class=includeReply><input type=checkbox id=includeReply> Include the previous '+esc(provider)+' answer for this follow-up</label>':''
- return talkPanel()+cloudSwitch()+'<div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
- context+'<div class=card><p role=status id=voiceReview></p><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak offline','offlineChat()')+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+'<details class="card aiSettings"><summary>AI setup and reminders</summary>'+reminderSettings()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
+ return talkPanel()+cloudSwitch()+'<div id=history role=log aria-live=polite style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
+ context+'<div class=card><p role=status id=voiceReview></p><textarea id=chatInput onkeydown="chatKey(event)" rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak offline','offlineChat()')+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+'<details class="card aiSettings"><summary>AI setup and reminders</summary>'+reminderSettings()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
  (cloudAI?'<p>Only the message you approve goes to the selected provider. Your vault stays private.</p><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a>':modelControls())+'</div></details>'+voiceDeck()+recordingControls()+whisperPanel()+'<details class="card"><summary>Messages, calls, notes and rent</summary><p>Try “WhatsApp to 9876543210 saying I will call later”, “email to name@example.com saying Please send the bill”, “call” followed by a number, “notepad buy milk”, “alarm at 7 am”, “schedule meeting tomorrow at 5 pm” or “rent report”.</p><div class=row>'+['Drafts','Accounts','Planner','Inbox','Rent'].map(p=>button(p,"go('"+p+"')")).join('')+'</div></details>'+phrasePanel()+mobileControls()
+}
+function chatKey(e){
+ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&!e.repeat){
+  e.preventDefault()
+  askBrain()
+ }
 }
 function clearBrain(){
  if(chatBusy)return
@@ -98,7 +104,15 @@ function readLast(){
  let t=turns.at(-1)
  if(t?.role==='assistant')speak(t.content)
 }
-function updateChat(){if(!locked&&page==='Chat')render()}
+function updateChat(){
+ if(locked||page!=='Chat')return
+ render()
+ const field=$('#chatInput')
+ if(!field)return
+ field.disabled=chatBusy
+ field.placeholder=chatBusy?'DS is thinking…':'Ask DS · Enter to send, Shift + Enter for a new line'
+ $('#history')?.lastElementChild?.scrollIntoView?.({block:'nearest'})
+}
 async function loadBrain(f){
  if(!f||chatBusy||engine||locked)return
  let stage='model file'
@@ -148,7 +162,7 @@ async function askBrain(spoken=false){
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
  turns.push({role:'user',content:s})
- const answer=personalAction(s)
+ const answer=personalAction(s.replace(/\s+/g,' '))
  if(answer){
   turns.push({role:'assistant',content:answer})
   turns=turns.slice(-10)
@@ -161,7 +175,7 @@ async function askBrain(spoken=false){
  if(!engine)await loadBrain(await desktopModel())
  if(locked)return
  if(!engine){
-  turns.push({role:'assistant',content:portableDS||typeof Phone!=='undefined'||chatStatus.startsWith('AI could')?chatStatus:'Tap Download and start AI above, then send your question again. The download is only needed once.'})
+  turns.push({role:'assistant',content:portableDS||typeof Phone!=='undefined'||chatStatus.startsWith('AI could')?chatStatus:'Open AI setup and reminders and tap Download and start AI, then send your question again. The download is only needed once.'})
   updateChat();return
  }
  const prompt=chatPrompt(turns)
@@ -172,11 +186,11 @@ async function askBrain(spoken=false){
    if(page==='Chat')$('#chatStatus').textContent=t
   }})
   if(locked)return
-  turns.push({role:'assistant',content:result.trim()})
+  turns.push({role:'assistant',content:result.trim()||'The offline model returned an empty reply. Try rephrasing.'})
   turns=turns.slice(-10)
   chatStatus='Offline model ready'
   if(page==='Chat'&&(spoken||autoRead))readLast()
- }catch{chatStatus='Could not generate a reply. Try a shorter message.'}
+ }catch{chatStatus='Could not generate a reply. Try a shorter message.';if(!locked)turns.push({role:'assistant',content:chatStatus})}
  finally{chatBusy=false;updateChat()}
 }
 
@@ -427,7 +441,7 @@ function planTurn(t,raw){
  const open=text.match(/^(?:open|show|go to) (?:my )?(.+)$/i)
  if(open){
   const key=open[1].toLowerCase()
-  const route=tabs.find(x=>x.toLowerCase()===key)||({whatsapp:'Inbox',gmail:'Inbox',email:'Inbox',mail:'Inbox',calendar:'Planner',notepad:'Planner',clock:'Planner','rental manager':'Rent',loans:'Payments',reminders:'Routines'})[key]
+  const route=tabs.find(x=>x.toLowerCase()===key)||({whatsapp:'Inbox',gmail:'Inbox',email:'Inbox',mail:'Inbox',calendar:'Planner','travel planner':'Planner','savings planner':'Planner','shopping planner':'Planner',notepad:'Planner',clock:'Planner','rental manager':'Rent',loans:'Payments',reminders:'Routines'})[key]
   const url=({whatsapp:'https://web.whatsapp.com/',gmail:'https://mail.google.com/', 'zoho mail':'https://mail.zoho.com/', 'titan mail':'https://app.titan.email/'})[key]
   if(typeof url==='string')return {route:'Inbox',url}
   if(tabs.includes(route))return {route}

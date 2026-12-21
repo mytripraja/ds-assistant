@@ -91,7 +91,7 @@ async function decryptCloud(k,p){
  return v
 }
 async function api(path,method='GET',body){
- const r=await fetch('/api/'+path,{method,headers:{...(edgeHost&&sessionStorage.dsToken?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
+ const r=await fetch('/api/'+path,{...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&['status','chat'].includes(path)?{signal:AbortSignal.timeout(path==='chat'?45000:10000)}:{}),method,headers:{...(edgeHost&&sessionStorage.dsToken?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
  if(edgeHost&&r.status===401){
   sessionStorage.removeItem('dsToken')
   if(!locked)showGoogle('Google sign-in required',false)
@@ -188,7 +188,7 @@ async function sendCloud(message,selected=provider,spoken=false){
  chatBusy=true;updateChat()
  try{
   const a=await api('chat','POST',{message,provider:selected})
-  if(!locked){turns.push({role:'assistant',content:a.answer,source:selected});if(page==='Chat'&&!document.hidden&&(spoken||autoRead))readLast()}
+  if(!locked){turns.push({role:'assistant',content:a.answer?.trim()||'Empty reply. Try again or select another provider.',source:selected});if(page==='Chat'&&!document.hidden&&(spoken||autoRead))readLast()}
  }catch(e){
   if(!locked)turns.push({role:'assistant',content:edgeHost?(e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
  }finally{chatBusy=false;updateChat()}

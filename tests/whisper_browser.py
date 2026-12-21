@@ -14,6 +14,8 @@ class Handler(SimpleHTTPRequestHandler):
   if name.endswith('/decoder-aa') and counts[name]<=3:
    self.send_error(503)
    return
+  if self.path=='/api/status':
+   self.send_response(200);self.end_headers();self.wfile.write(b'{"sync":true}');return
   if self.path=='/cloud.js':
    body=Path('dist/cloud.js').read_text().replace("const edgeHost=[","const edgeHost=true||[").encode()
    self.send_response(200);self.send_header('Content-type','text/javascript');self.end_headers();self.wfile.write(body)
@@ -29,6 +31,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as p:
  t.set_default_timeout(60000)
  t.on('pageerror',lambda e:print('error',e,flush=True))
  def unlock():
+  t.locator('#unlock').wait_for()
   for i in t.locator('#unlock input').all():i.fill('test-only-12345678')
   t.locator('#unlock button').click()
   t.locator('nav').get_by_text('Chat',exact=True).click()
