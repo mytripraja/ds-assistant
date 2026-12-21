@@ -45,13 +45,19 @@ function markChanges(){
  }
  previous=current
 }
+let phrasePairs=[]
 function localSnapshot(){
+ const value=deviceSnapshot()
+ if(!phrasePairs.length)return value
+ return {...(Array.isArray(value)?{records:value}:value),phrasePairs}
+}
+function deviceSnapshot(){
  if(!hosted||(!canCloud()&&!Object.keys(clocks).length))return data
  markChanges()
  return {records:data,clocks}
 }
 function openSnapshot(v,base){
- syncRoot=base;clocks=v.clocks||{}
+ phrasePairs=v.phrasePairs||[];syncRoot=base;clocks=v.clocks||{}
  data=Array.isArray(v)?v:v.records
  previous=snapshotMap(data)
 }

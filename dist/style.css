@@ -59,3 +59,4 @@ body:has(nav:empty) main{grid-template-columns:1fr}.welcome>div{padding:27px}.we
 #clipBar audio{max-width:100%}
 #voiceReview:empty{display:none}
 #voiceReview{font-weight:600;color:#4137a0}
+#micStatus button{background:white!important;color:#183f36!important;font-weight:700}#voiceReview,#phraseList{overflow-wrap:anywhere}

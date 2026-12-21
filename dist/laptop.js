@@ -75,7 +75,7 @@ function showMic(message){
  if(!banner)return
  if(!message){banner.remove();return}
  banner.textContent=message+' '
- const stop=document.createElement('button');stop.textContent='Cancel';stop.onclick=()=>stopAudio();banner.append(stop)
+ const stop=document.createElement('button');stop.textContent='Stop listening';stop.onclick=()=>stopAudio();banner.append(stop)
 }
 function englishModel(){
  if(!recognizerModel)recognizerModel=new Promise((resolve,reject)=>{
@@ -100,7 +100,7 @@ class EnglishSpeech{
    const model=await englishModel()
    if(this.closed)return
    showMic('Allow microphone access in this browser.')
-   const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}})
+   const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
    if(this.closed){stream.getTracks().forEach(t=>t.stop());return}
    this.stream=stream
    const ctx=this.ctx,rec=this.rec=new model.KaldiRecognizer(ctx.sampleRate)
@@ -176,18 +176,77 @@ function listenForDS(){
   mic.abort()
   field.value=command
   resetIdle()
-  reviewDictation(field)
+  reviewDictation(field,true)
  }
  mic.readyText=ready
  mic.start()
 }
 
-function reviewDictation(field){
+function phraseKey(text){
+ return text.trim().toLowerCase().replace(/\s+/g,' ').replace(/[.!?]+$/,'')
+}
+function correctedSpeech(text){
+ return phrasePairs.find(pair=>pair[0]===phraseKey(text))?.[1]||text
+}
+async function indianSpeechPack(){
+ const status=$('#packStatus')
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition
+ const config={langs:['en-IN'],processLocally:true}
+ status.textContent='Checking this browser…'
+ try{
+  if(!R?.available||!('processLocally' in R.prototype))throw Error()
+  const state=await R.available(config)
+  if(state==='downloading'){status.textContent='Downloading. Check again later.';return}
+  if(state==='downloadable'&&R.install){
+   if(!confirm('Download the Indian English offline speech pack for Speak offline?')){status.textContent='Download cancelled.';return}
+   status.textContent='Installing…'
+   if(!await R.install(config))throw Error()
+  }else if(state!=='available')throw Error()
+  status.textContent='Ready. Select English and use Speak offline. Hey DS uses the built-in model.'
+ }catch{status.textContent='Indian English pack unavailable here. Built-in English still works offline.'}
+}
+function phrasePanel(){
+ return '<details><summary>Offline speech settings</summary>'+button('Check Indian English pack','indianSpeechPack()')+' <span id=packStatus role=status></span><p>Edit a fresh voice transcript and choose Remember correction. Exact phrases stay encrypted on this device. Avoid private details and payment commands.</p><div id="phraseList">'+phraseList()+'</div></details>'
+}
+function phraseList(){
+ return phrasePairs.map(([from,to],i)=>'<p>'+esc(from)+' → '+esc(to)+' '+button('Forget','forgetPhrase('+i+')')+'</p>').join('')||'No saved corrections.'
+}
+function forgetPhrase(i){
+ if(locked)return
+ phrasePairs.splice(i,1)
+ persist()
+ $('#phraseList').innerHTML=phraseList()
+}
+function reviewDictation(field,local=false){
  field.dataset.spoken='yes'
  field.focus()
  field.scrollIntoView?.({block:'center'})
  const hint=$('#voiceReview')
- if(hint)hint.textContent='Check the words and amounts below. Edit before pressing Send.'
+ if(!hint)return
+ const heard=field.value.trim()
+ field.oninput=null
+ hint.textContent='Check the words and amounts before sending.'
+ if(!local||!heard)return
+ const key=phraseKey(heard)
+ const draft=field.value=correctedSpeech(heard)
+ const update=()=>{
+  const next=field.value.trim()
+  hint.textContent='Heard “'+heard+'”. '+(draft!==heard?'Applied your saved correction. ':'')+'Check before sending. '
+  if(!key||!next||next===draft||key===phraseKey(next)||Math.max(next.length,heard.length)>120||/[\d₹@]/.test(next+heard))return
+  const teach=document.createElement('button')
+  teach.textContent='Remember correction on this device'
+  teach.onclick=()=>{
+   if(locked||!field.isConnected||next!==field.value.trim())return
+   phrasePairs=[[key,next],...phrasePairs.filter(pair=>pair[0]!==key)].slice(0,100)
+   persist()
+   $('#phraseList').innerHTML=phraseList()
+   hint.textContent='Saved on this device. Review your message before sending.'
+   field.oninput=null
+  }
+  hint.append(teach)
+ }
+ field.oninput=update
+ update()
 }
 async function offlineChat(){
  stopAudio()

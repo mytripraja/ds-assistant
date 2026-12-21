@@ -166,9 +166,10 @@ async function dictate(target,auto=false,R=desktopRecognizer(),language=null){
    if(el.id==='plate')text=text.toUpperCase().replace(/[ .-]/g,'')
    if(['sender','to'].includes(el.id))text=text.toLowerCase().replace(/ at /g,'@').replace(/ dot /g,'.').replace(/\s/g,'')
    if(el.id==='branch')clearRecipient()
+   const wasEmpty=!el.value.trim()
    el.value=el.tagName==='TEXTAREA'&&el.value?el.value+' '+text:text
    el.dispatchEvent(new Event('input',{bubbles:true}))
-   if(el.id==='chatInput'){if(typeof Phone==='undefined')reviewDictation(el);else askBrain(true);return}
+   if(el.id==='chatInput'){if(typeof Phone==='undefined')reviewDictation(el,wasEmpty);else askBrain(true);return}
    if(vehicleFields.some(([id])=>id===el.id)){
     listener=null
     r.stop()

@@ -89,5 +89,18 @@ assert.match(personalAction('இன்று என்ன வேலை'),/Today/
 assert.equal(dueAlerts(offsetDate(day,1),'17:30').length,1)
 assert.equal(dueAlerts(day,'17:30').some(x=>x.title.includes('collect car')),false)
 await queue
+assert(personalAction('Hey DS, Hello, how are you?').includes('doing well'))
+assert(personalAction('வணக்கம் எப்படி இருக்கீங்க?').includes('doing well'))
+assert(personalAction('innaikku enna velai').includes('due'))
+assert(personalAction('naalaiku kaalai 9 manikku EB bill katta remind pannu').includes('09:00'))
+assert.equal(group('Task')[0].date,offsetDate(day,1))
+assert(personalAction('நாளை மாலை 5 மணிக்கு பால் வாங்க நினைவூட்டு').includes('17:00'))
+assert(personalAction('please remind me tomorrow at nine am to pay the bill').includes('09:00'))
+phrasePairs=[['elo a do you','Hello, how are you?']]
+assert.equal(correctedSpeech('Elo a do you.'),'Hello, how are you?')
+assert.equal(correctedSpeech('elo a do you 500'),'elo a do you 500')
+assert.equal(localSnapshot().phrasePairs.length,1)
+assert(!JSON.stringify(durable(data)).includes('elo a do you'))
+await queue
 console.log('passed');process.exit()
 })().catch(e=>{console.error(e);process.exit(1)})

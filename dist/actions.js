@@ -74,7 +74,15 @@ function mealAction(s){
  return result.join(' ')
 }
 function personalAction(s){
- s=stripGreeting(s)
+ s=stripGreeting(s).replace(/^please[, ]+/i,'')
+ const timed=s.match(/^(?:naalaiku|naalaikku|naalai|நாளை) (kaalai|kalai|காலை|maalai|malai|மாலை) (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (?:manikku|maniku|மணிக்கு) (.+?) (?:remind pannu|நினைவூட்டு)[.!]?$/i)
+ if(timed){
+  const when=timed[2]+(/^(kaalai|kalai|காலை)$/i.test(timed[1])?' am':' pm')
+  if(!readWhen(when).time||/^12$|^twelve$/i.test(timed[2]))return 'Please specify a time with AM or PM.'
+  s='remind me to '+timed[3]+' tomorrow at '+when
+ }
+ s=s.replace(/^remind me (today|tomorrow) at (.+? [ap]\.?\s*m\.?) to (.+)$/i,'remind me to $3 $1 at $2')
+ if(/\b(?:paid|spent|bought|dinner|lunch|breakfast)\b/i.test(s))s=s.replace(/\b(?:you|u) (?:pee|p) (?:eye|i)$/i,'UPI')
  const result=localAssistant(s)
  if(result)return result
  s=s.replace(/^(?:naalaiku|naalai|நாளை) (.+?) (?:remind pannu|நினைவூட்டு)$/i,'remind me to $1 tomorrow')
@@ -143,6 +151,10 @@ function briefing(tomorrow=false){
 }
 function localAssistant(text){
  const s=text.trim().replace(/[.?!]+$/,'')
+ if(/^(?:(?:hello|hi|hey|vanakkam|வணக்கம்|ஹலோ)(?:[, ]+(?:ds|d s))?[, ]*)?(?:how (?:are|r) (?:you|u)(?: today)?|eppadi (?:irukka|irukkinga|irukeenga)|எப்படி இருக்கீங்க|எப்படி இருக்கிறீர்கள்)$/i.test(s))return 'I’m doing well, thanks! Naan nalla irukken. How can I help?'
+ if(/^(?:hello|hi|hey|vanakkam|வணக்கம்|ஹலோ)$/i.test(s))return 'Vanakkam! I’m listening. Try “my day” or “today’s expenses”.'
+ if(/^(?:what (?:are my tasks|do i need to do) today|tell me about my day|show my tasks for today|innaikku enna velai|இன்னைக்கு என்ன வேலை)$/i.test(s))return briefing()
+ if(/^(?:how much have i spent today|innaikku evlo selavu|இன்னைக்கு எவ்வளவு செலவு)$/i.test(s))return money(total(group('Expense').filter(x=>x.date===day)))+' spent today.'
  if(!s)return 'I’m here. How can I help?'
  if(/^(?:my day|morning briefing|daily briefing|good morning|today.s tasks|what.s due today|what do i have today|இன்றைய வேலை|இன்று என்ன வேலை|இன்றைய பணிகள்|காலை வணக்கம்|inn?ai?ku enna velai|inniku enna velai)$/i.test(s))return briefing()
  if(/^(?:tomorrow.s tasks|what.s due tomorrow|my day tomorrow|naalaiku enna velai|நாளை என்ன வேலை)$/i.test(s))return briefing(true)
