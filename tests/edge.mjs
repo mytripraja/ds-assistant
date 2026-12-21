@@ -25,3 +25,8 @@ for(const [origin,expected] of [['https://assistant.deepusiva.com',true],['https
  const code=fs.readFileSync('dist/cloud.js','utf8')
  assert.equal(vm.runInNewContext(code+'\nedgeHost',{location:{origin},window:{addEventListener(){}},localStorage:{}}),expected)
 }
+import {webKey} from '../cloud/auth.mjs'
+const fake='AIza'+'A'.repeat(35)
+assert.equal(webKey(JSON.stringify({vars:{FIREBASE_WEB_KEY:fake}})),fake)
+assert.equal(webKey(fake+' '+fake),'')
+assert.equal(webKey('other-key'),'')

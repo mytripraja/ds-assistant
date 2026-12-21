@@ -25,3 +25,9 @@ export async function ask(provider,message,env,send=fetch){
  if(!answer)throw Error()
  return answer
 }
+
+// Accept the single public Firebase client key pasted inside a dashboard snippet.
+export function webKey(input){
+ const matches=String(input||'').match(/(?<![A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g)
+ return matches?.length===1?matches[0]:''
+}
