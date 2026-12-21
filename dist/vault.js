@@ -26,7 +26,7 @@ let base=await crypto.subtle.importKey('raw',enc.encode(f[0].value),'PBKDF2',fal
 key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
 if(revision){let v=JSON.parse(revision);data=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(v.iv)},key,bytes(v.cipher))))}
 else data=JSON.parse(localStorage.daybook||'[]')
-openSnapshot(data,base);locked=false;resetIdle();save()
+openSnapshot(data,base);locked=false;resetIdle();if(edgeHost&&location.hash==='#devices')page='Transfer';save();if(edgeHost)checkGoogle()
 }catch{alert('Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
 }}
 function stopAudio(){if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}

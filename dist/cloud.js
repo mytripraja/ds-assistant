@@ -1,11 +1,35 @@
 const privateURL='https://daybook-desk-4821.silkypaste1024.chatgpt.site'
 const edgeHost=['https://ds-assistant.mytripraja.workers.dev','https://assistant.deepusiva.com'].includes(globalThis.location?.origin)
 let provider=edgeHost?'Gemini':'OpenAI'
-function loginButtons(){
- if(!edgeHost)return ''
- return '<a href="/login.html">Sign in with Google</a> '+(sessionStorage.dsToken?button('Sign out','endSession()'):'')
+let googleState='Checking Google sign-in…',googleOK=false,googleTimer
+function accountView(){
+ return '<b>'+esc(googleState)+'</b> '+(googleOK?button('Sign out','endSession()'):'<a href="/login.html">Sign in with Google</a>')
 }
-function endSession(){sessionStorage.removeItem('dsToken');lock()}
+function loginButtons(){
+ return edgeHost?'<span data-google>'+accountView()+'</span> ':''
+}
+function showGoogle(label,ok){
+ googleState=label;googleOK=ok
+ for(const el of document.querySelectorAll('[data-google]'))el.innerHTML=accountView()
+}
+async function checkGoogle(){
+ if(!edgeHost||locked)return
+ clearTimeout(googleTimer)
+ try{
+  const status=await api('status')
+  if(locked)return
+  showGoogle('Signed in with Google'+(status.email?' · '+status.email:''),true)
+  googleTimer=setTimeout(checkGoogle,Math.max(10000,((status.expires||Date.now()/1000+300)*1000-Date.now()+1000)))
+ }catch(e){
+  if(!locked)showGoogle(e.status===401?'Google signed out · Sign in to use cloud features':'Could not verify Google sign-in',false)
+ }
+}
+async function endSession(){
+ if(location.hostname==='assistant.deepusiva.com'){
+  try{await api('session','DELETE')}catch{return alert('Unable to sign out. Reconnect and try again.')}
+ }
+ sessionStorage.removeItem('dsToken');lock()
+}
 function pickAI(name){provider=name;switchAI(true)}
 const hosted=edgeHost||globalThis.location?.origin===privateURL
 const canCloud=()=>hosted&&localStorage.syncMode==='yes'
@@ -61,7 +85,11 @@ async function decryptCloud(k,p){
  return v
 }
 async function api(path,method='GET',body){
- const r=await fetch('/api/'+path,{method,headers:{...(edgeHost?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
+ const r=await fetch('/api/'+path,{method,headers:{...(edgeHost&&sessionStorage.dsToken?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
+ if(edgeHost&&r.status===401){
+  sessionStorage.removeItem('dsToken')
+  if(!locked)showGoogle('Google sign-in required',false)
+ }
  const v=await r.json()
  if(!r.ok)throw Object.assign(Error(v.error||'Unavailable'),{status:r.status})
  return v
@@ -79,6 +107,7 @@ function chooseSync(){
  if(canCloud()){
   syncGeneration++;localStorage.syncMode='no';clearTimeout(syncTimer);statusText('Device only');render();return
  }
+ if(edgeHost&&!googleOK)return alert('Sign in with Google before enabling sync.')
  if(!confirm('Sync permanent records to your private DS account? Your browser encrypts them with your vault passphrase. Use the same passphrase on all devices. Newer changes and deletions apply across devices. Export a backup first.'))return
  localStorage.syncMode='yes';lastTag='';statusText('Connecting…');render();syncNow()
 }
@@ -125,7 +154,7 @@ async function syncNow(){
 }
 function cloudPanel(){
  return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+loginButtons()+(hosted?
- '<p>Use this private site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Temporary notes, voice recordings and chat stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?button('Sync now','syncNow()'):'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
+ '<p>Google sign-in and encrypted sync are separate. Use this site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Temporary notes, voice recordings and chat stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?button('Sync now','syncNow()'):'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
  '<p>This installation works locally. For automatic sync use the same private site in both browsers. Move your existing records with encrypted transfer below.</p><a target="_blank" rel="noopener noreferrer" href="'+privateURL+'">Open private site ↗</a>')+'</section>'
 }
 function cloudSwitch(){

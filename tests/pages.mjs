@@ -15,3 +15,16 @@ for(const origin of ['https://example.com',host]){
  assert.equal((await pages.fetch(req)).status,origin===host?200:403)
 }
 assert.equal(calls,1)
+const token='a.'+Buffer.from(JSON.stringify({email:'owner@example.org',exp:1800000000})).toString('base64url')+'.b'
+globalThis.fetch=async(url,{headers})=>{
+ assert.equal(url,'https://ds-assistant.mytripraja.workers.dev/api/status')
+ return headers.get('Authorization')==='Bearer '+token?Response.json({ai:true}):Response.json({error:'denied'},{status:401})
+}
+const session=(method,auth)=>pages.fetch(new Request(host+'/api/session',{method,headers:{Origin:host,'X-DS':'1',Authorization:'Bearer '+auth}}))
+assert.equal((await session('POST','invalid')).headers.get('set-cookie'),null)
+const cookie=(await session('POST',token)).headers.get('set-cookie')
+assert.match(cookie,/HttpOnly; Secure; SameSite=Strict/)
+const status=await pages.fetch(new Request(host+'/api/status',{headers:{Cookie:cookie.split(';')[0],'X-DS':'1'}}))
+assert.equal((await status.json()).email,'owner@example.org')
+assert.match((await session('DELETE',token)).headers.get('set-cookie'),/Max-Age=0/)
+console.log('Verified Google session handoff, rejection and sign-out')

@@ -13,11 +13,16 @@ async function start(){
    button.disabled=true
    const {user}=await signInWithPopup(auth,new GoogleAuthProvider())
    const token=await user.getIdToken()
-   const check=await fetch('/api/status',{headers:{'X-DS':'1',Authorization:'Bearer '+token}})
+   const pages=location.hostname==='assistant.deepusiva.com'
+   const check=await fetch(pages?'/api/session':'/api/status',{method:pages?'POST':'GET',cache:'no-store',headers:{'X-DS':'1',Authorization:'Bearer '+token}})
    if(!check.ok){info.textContent='Owner access denied. Check the Google account.';return}
-   sessionStorage.dsToken=token
-   location.replace('/')
-  }catch(e){info.textContent='Sign-in failed. '+(e.code||'Check your connection.')}
+   if(pages){
+    sessionStorage.removeItem('dsToken')
+    const verified=await fetch('/api/status',{cache:'no-store',headers:{'X-DS':'1'}})
+    if(!verified.ok){info.textContent='The session could not be saved. Allow site cookies for assistant.deepusiva.com and retry.';return}
+   }else sessionStorage.dsToken=token
+   location.replace('/#devices')
+  }catch(e){info.textContent=e.code==='auth/popup-blocked'?'Allow pop-ups for this site and retry.':'Sign-in failed. '+(e.code||'Check your connection.')}
   finally{button.disabled=false}
  }
 }
