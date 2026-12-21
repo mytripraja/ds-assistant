@@ -1,0 +1,6 @@
+import {cp,writeFile} from 'node:fs/promises'
+import {build} from 'esbuild'
+await cp('dist','.web',{recursive:true})
+await build({entryPoints:['cloud/login.mjs'],outfile:'.web/login.js',bundle:true,minify:true})
+await writeFile('.web/login.html',`<!doctype html><html lang=en><meta name=viewport content="width=device-width,initial-scale=1"><title>DS · Owner login</title><link rel=stylesheet href="/style.css"><main><h1>Connect your desk</h1><p>Sign in for cloud chat and sync. Unlock your local vault again after returning. Sign-in lasts up to one hour.</p><button disabled>Continue with Google</button> <a href="/">Back to DS</a></main><script src="/login.js"></script></html>`)
+await writeFile('.web/_headers','/*\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n')

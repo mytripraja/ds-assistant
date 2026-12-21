@@ -1,5 +1,13 @@
 const privateURL='https://daybook-desk-4821.silkypaste1024.chatgpt.site'
-const hosted=globalThis.location?.origin===privateURL
+const edgeHost=globalThis.location?.origin==='https://ds-assistant.mytripraja.workers.dev'
+let provider=edgeHost?'Gemini':'OpenAI'
+function loginButtons(){
+ if(!edgeHost)return ''
+ return '<a href="/login.html">Sign in with Google</a> '+(sessionStorage.dsToken?button('Sign out','endSession()'):'')
+}
+function endSession(){sessionStorage.removeItem('dsToken');lock()}
+function pickAI(name){provider=name;switchAI(true)}
+const hosted=edgeHost||globalThis.location?.origin===privateURL
 const canCloud=()=>hosted&&localStorage.syncMode==='yes'
 let clocks={},previous=new Map(),syncRoot=null,syncTimer,syncBusy=false,cloudStatus='Device only',lastTag='',syncGeneration=0,cloudAI=false
 function b64(a){let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)}
@@ -53,7 +61,7 @@ async function decryptCloud(k,p){
  return v
 }
 async function api(path,method='GET',body){
- const r=await fetch('/api/'+path,{method,headers:{'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
+ const r=await fetch('/api/'+path,{method,headers:{...(edgeHost?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
  const v=await r.json()
  if(!r.ok)throw Object.assign(Error(v.error||'Unavailable'),{status:r.status})
  return v
@@ -116,11 +124,12 @@ async function syncNow(){
  }finally{syncBusy=false;if(valid())planSync(savedClocks===JSON.stringify(clocks)?45000:12000)}
 }
 function cloudPanel(){
- return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+(hosted?
+ return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+loginButtons()+(hosted?
  '<p>Use this private site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Temporary notes, voice recordings and chat stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?button('Sync now','syncNow()'):'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
  '<p>This installation works locally. For automatic sync use the same private site in both browsers. Move your existing records with encrypted transfer below.</p><a target="_blank" rel="noopener noreferrer" href="'+privateURL+'">Open private site ↗</a>')+'</section>'
 }
 function cloudSwitch(){
+ if(edgeHost)return '<div class="modeBar">'+loginButtons()+['Gemini','Groq'].map(n=>button((cloudAI&&provider===n?'✓ ':'')+n,"pickAI('"+n+"')")).join('')+button(!cloudAI?'✓ On device':'On device','switchAI(false)')+'</div>'
  return hosted?'<div class="modeBar">'+button(cloudAI?'✓ Cloud chat':'Cloud chat','switchAI(true)')+button(!cloudAI?'✓ On device':'On device','switchAI(false)')+'</div>':''
 }
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
@@ -129,18 +138,18 @@ async function sendCloud(message){
  try{ready=(await api('status')).ai}catch{}
  if(!ready){
   if(!locked){
-   turns.push({role:'assistant',content:'No cloud AI key is configured. Your message stayed here. To use ChatGPT, copy the question and open ChatGPT above.'})
+   turns.push({role:'assistant',content:edgeHost?'Sign in with Google again or check the Worker secrets. Your message stayed here.':'No cloud AI key is configured. Your message stayed here. To use ChatGPT, copy the question and open ChatGPT above.'})
    updateChat()
   }
   return
  }
- if(locked||!confirm('Send only this message to OpenAI? Check for private details.\n\n'+message))return
+ if(locked||!confirm('Send only this message to '+provider+'? Check for private details.\n\n'+message))return
  chatBusy=true;updateChat()
  try{
-  const a=await api('chat','POST',{message})
+  const a=await api('chat','POST',{message,provider})
   if(!locked)turns.push({role:'assistant',content:a.answer})
  }catch{
-  if(!locked)turns.push({role:'assistant',content:'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
+  if(!locked)turns.push({role:'assistant',content:edgeHost?'Provider unavailable. Select another provider and resend only if you approve.':'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
  }finally{chatBusy=false;updateChat()}
 }
 if(hosted)window.addEventListener('online',()=>planSync(500))

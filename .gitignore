@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+.web/
+.dev.vars*
+.env*
+google-services*.json

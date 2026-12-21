@@ -1,0 +1,21 @@
+import {owner,ask} from '../cloud/auth.mjs'
+import {SignJWT,generateKeyPair} from 'jose'
+import assert from 'node:assert/strict'
+const {privateKey,publicKey}=await generateKeyPair('RS256')
+const email='owner@example.com',project='ds-assistant-e0cda'
+const token=await new SignJWT({email,email_verified:true,auth_time:Math.floor(Date.now()/1000),firebase:{sign_in_provider:'google.com'}})
+.setProtectedHeader({alg:'RS256'}).setSubject('test').setIssuedAt().setIssuer('https://securetoken.google.com/'+project).setAudience(project).setExpirationTime('1m').sign(privateKey)
+assert.equal(await owner(token,email,publicKey),'test')
+for(const other of [undefined,'other@example.com'])assert.equal(await owner(token,other,publicKey),null)
+assert.equal(await owner('broken',email,publicKey),null)
+for(const name of ['Gemini','Groq']){
+ let calls=0
+ const result=await ask(name,'hello',{GEMINI_API_KEY:'fake',GROQ_API_KEY:'fake'},async(url,req)=>{
+  calls++
+  assert.equal(new URL(url).hostname,name==='Groq'?'api.groq.com':'generativelanguage.googleapis.com')
+  assert.ok(req.body.includes('hello'))
+  return Response.json({choices:[{message:{content:'ok'}}],candidates:[{content:{parts:[{text:'ok'}]}}]})
+ })
+ assert.equal(result,'ok');assert.equal(calls,1)
+}
+console.log('Owner access and provider routing passed')
