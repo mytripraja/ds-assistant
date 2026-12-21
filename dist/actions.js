@@ -196,11 +196,19 @@ function localAssistant(text){
    return 'Remembered '+name+'. Review or delete it in Planner → Notepad.'
   }
  }
- const price=s.match(/^(?:price of|last price of) (.+)$/i)
+ const price=s.match(/^(?:(?:what (?:was|is) (?:the )?)?(?:last |old )?(?:price|rate) of (.+?)|(.+?) (?:pazhaya rate enna|old rate enna|விலை என்ன))(?: for (dad|uncle|friend [12]))?\??$/i)
  if(price){
-  const item=matches(price[1])[0]
-  return company+' · '+(item?item.title+' '+money(+item.amount)+' on '+item.date:'No saved price. Choose a company in Billing.')
+  const firm=companies.find(c=>c.toLowerCase()===price[3]?.toLowerCase())||company
+  const term=(price[1]||price[2]).trim().toLowerCase()
+  const found=group('Price').filter(x=>x.company===firm&&x.title.toLowerCase().includes(term)).sort((a,b)=>b.date.localeCompare(a.date))
+  const items=[...new Set(found.map(x=>x.title.toLowerCase()))]
+  if(!items.length)return firm+' · No saved price. Check Billing.'
+  if(items.length>1&&!items.includes(term))return firm+' · Which item and unit? '+items.slice(0,5).join(', ')
+  const item=found.find(x=>x.title.toLowerCase()===term)||found[0]
+  return firm+' · '+item.title+' '+money(+item.amount)+' on '+item.date
  }
+ const review=s.match(/^(?:invoice report|gst summary|billing report)(?: for (dad|uncle|friend [12]))?(?: (this month|last month))?$/i)
+ if(review)return invoiceSummary(companies.find(c=>c.toLowerCase()===review[1]?.toLowerCase())||company,review[2]?.toLowerCase()==='this month'?month:offsetDate(month+'-01',-1).slice(0,7))
  const quick=s.match(/^(?:temporary note|temp note|தற்காலிக குறிப்பு)[: ]+(.+)/i)
  if(quick){add({kind:'Note',title:quick[1],date:day});return 'Temporary note saved on this device for 24 hours.'}
  const relative=s.replace(/^remind me in ([a-z -]+?) (minutes?|hours?) to /i,(all,n,u)=>n.split(/[ -]/).every(w=>unitWords.includes(w)||tensWords.includes(w))?'remind me in '+amountWords(n)+' '+u+' to ':all)

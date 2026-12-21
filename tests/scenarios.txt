@@ -151,5 +151,23 @@ assert(personalAction('loan status').includes('Outstanding'))
 assert(personalAction('upcoming payments').includes(offsetDate(day,7)))
 assert.deepEqual(reportRows([{period:'May',amount:100,status:'Approved',name:'Private'}]),[{period:'May',amount:100,status:'approved'}])
 assert.throws(()=>reportRows([{period:'May',amount:-5,status:'approved'}]))
+const prevMonth=ledgerMonth()
+const csvHeader='Date,Invoice,Taxable,CGST,SGST,IGST\n'
+const csvBill=prevMonth+'-03,ABC-01,1000,90,90,0'
+assert.throws(()=>parseBilling(csvHeader+csvBill+'\n'+csvBill,'Dad',prevMonth))
+assert.throws(()=>parseBilling(csvHeader+csvBill,'Uncle',month))
+const testBill=parseBilling(csvHeader+csvBill,'Dad',prevMonth)[0]
+add(testBill)
+assert.equal(parseBilling(csvHeader+csvBill,'Dad',prevMonth).length,0)
+assert.equal(parseBilling(csvHeader+csvBill,'Uncle',prevMonth).length,1)
+assert(personalAction('GST summary for dad').includes('CGST ₹90'))
+assert(personalAction('Invoice report for Uncle').includes('0 invoices'))
+const testRate='Date,Item,Unit,Rate\n02/07/2026,"Rice, raw",kg,'
+for(const firm of ['Dad','Uncle'])add(parseBilling(testRate+(firm==='Dad'?55:65),firm,prevMonth)[0])
+assert(personalAction('what was the last price of rice for dad?').includes('₹55'))
+assert(personalAction('price of rice for uncle').includes('₹65'))
+assert(personalAction('rice old rate enna for uncle').includes('₹65'))
+assert.throws(()=>parseBilling(testRate+'-4','Dad',prevMonth))
+await queue
 console.log('passed');process.exit()
 })().catch(e=>{console.error(e);process.exit(1)})

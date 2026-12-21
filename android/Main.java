@@ -111,6 +111,26 @@ public class Main extends Activity implements RecognitionListener {
  public void onPause(){if(tts!=null)tts.stop();generation++;visible=null;if(sr!=null)sr.cancel();super.onPause();}
  public void onDestroy(){if(tts!=null)tts.shutdown();if(sr!=null)sr.destroy();web.destroy();super.onDestroy();}
  public void onActivityResult(int req,int result,Intent i){
+  if(req==5&&result==RESULT_OK&&i!=null&&i.getData()!=null){
+   Uri pdf=i.getData();
+   try{
+    if(!"content".equals(pdf.getScheme())||!"application/pdf".equals(getContentResolver().getType(pdf)))throw new IOException();
+    String name="Selected PDF";
+    try(android.database.Cursor c=getContentResolver().query(pdf,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+     if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)name=c.getString(0);
+    }
+    AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Check this invoice")
+      .setMessage(name+"\n\nCheck the PDF and the recipient. The app you choose will receive this file. Confirm delivery in DS separately.")
+      .setNeutralButton("Preview",null).setNegativeButton("Cancel",null)
+      .setPositiveButton("Approve sharing",(d,which)->{
+       Intent share=new Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM,pdf)
+         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+       share.setClipData(ClipData.newRawUri("Invoice",pdf));
+       launch(Intent.createChooser(share,"Share one invoice"));
+      }).show();
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->launch(new Intent(Intent.ACTION_VIEW).setDataAndType(pdf,"application/pdf").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
+   }catch(Exception e){toast("Choose an accessible PDF invoice");}
+  }
   if(req==4&&chooser!=null){chooser.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result,i));chooser=null;}
   if(req==3&&output!=null){
    if(result==RESULT_OK&&i!=null)try(OutputStream os=getContentResolver().openOutputStream(i.getData(),"wt")){
@@ -120,6 +140,10 @@ public class Main extends Activity implements RecognitionListener {
   }
  }
  class Bridge {
+  @JavascriptInterface public void chooseInvoice(){runOnUiThread(()->{
+   try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE),5);}
+   catch(Exception e){toast("PDF picker unavailable");}
+  });}
   @JavascriptInterface public void speakText(String text,String lang){runOnUiThread(()->say(text,lang));}
   @JavascriptInterface public void permissionsNow(){runOnUiThread(()->permissions());}
   @JavascriptInterface public boolean notifications(){return Meals.allowed(Main.this);}

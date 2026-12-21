@@ -86,6 +86,11 @@ function submitDesk(f){
  let x={date:day,...Object.fromEntries(new FormData(f)),kind:f.dataset.desk}
  x.title=x.title.trim()
  if(!x.title)return
+ if(x.kind==='Invoice'){
+  x.company=company
+  if(!x.date.startsWith(ledgerMonth()+'-'))return alert('Choose a date in the selected invoice month.')
+  if(group('Invoice').some(y=>invoiceKey(y)===invoiceKey(x)))return alert('This invoice is already in the selected month.')
+ }
  if(x.kind==='Domain'){
  x.title=x.title.trim().toLowerCase()
  if(!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(x.title)||!x.provider.trim())return alert('Enter a domain without https:// and a provider.')
@@ -342,4 +347,116 @@ function startRentReport(){
  rentSession={source:window.opener,rows:[],expires:Date.now()+900000,next:0,interval:setInterval(pullRent,120000)}
  window.addEventListener('message',receiveRent)
  pullRent()
+}
+
+let billingMonth=''
+const billFiles=new Map()
+function clearBillFiles(){
+ for(const entry of billFiles.values())URL.revokeObjectURL(entry.url)
+ billFiles.clear()
+}
+function ledgerMonth(){return billingMonth||offsetDate(month+'-01',-1).slice(0,7)}
+function invoiceList(firm,period){
+ return group('Invoice').filter(x=>x.company===firm&&x.date.startsWith(period+'-')).sort((a,b)=>a.date.localeCompare(b.date))
+}
+function invoiceSummary(firm,period){
+ const entries=invoiceList(firm,period)
+ const sum=k=>money(entries.reduce((n,x)=>n+Math.round(Number(x[k])*100),0)/100)
+ return firm+' · '+period+' · '+entries.length+' invoices · Taxable '+sum('taxable')+' · CGST '+sum('cgst')+' · SGST '+sum('sgst')+' · IGST '+sum('igst')+' · '+entries.filter(x=>!x.done).length+' pending'
+}
+function billPanel(){
+ const period=ledgerMonth(),entries=invoiceList(company,period)
+ return '<section class=card><h2>'+esc(company)+' · Invoice review</h2><label>Invoice month<input type=month value="'+period+'" onchange="if(this.value){clearBillFiles();billingMonth=this.value;render()}"></label><p>'+esc(invoiceSummary(company,period))+'</p><p>Totals cover the sales invoices you entered. Check your original records, credits and adjustments before filing. No return is submitted.</p>'+
+ '<details><summary>Add a sales invoice</summary>'+formBox('Invoice',field('title','Invoice number')+field('date','Invoice date','date','value="'+period+'-01"')+amt('taxable','Taxable value ₹','0')+['cgst','sgst','igst'].map(k=>field(k,k.toUpperCase()+' ₹','number','min="0" max="999999999" step=".01" value="0"')).join(''),'Save invoice')+'</details>'+
+ '<details><summary>Import a Vyapar export or CSV</summary><p>Save your spreadsheet as UTF-8 CSV. Use the exact headings in one of these templates. Dates use YYYY-MM-DD or DD/MM/YYYY. Each invoice must occupy one row. Prices can cover multiple months.</p>'+button('Price template',"file('prices.csv','Date,Item,Unit,Rate\\n','text/csv')")+button('Invoice template',"file('invoices.csv','Date,Invoice,Taxable,CGST,SGST,IGST\\n','text/csv')")+'<input type=file accept=".csv,text/csv" onchange="importBills(this)"></details>'+
+ (entries.length?button('Export review CSV','exportBills()')+'<p>Attach a PDF to review and share it individually. Files stay in this view and clear when you leave or reload. Only invoice details and checklist status are saved.</p>':'')+
+ entries.map(x=>'<section class=card><b>'+esc(x.title)+'</b> · '+esc(x.date)+' · '+money(+x.taxable)+' taxable<p>CGST '+money(+x.cgst)+' · SGST '+money(+x.sgst)+' · IGST '+money(+x.igst)+'</p>'+(typeof Phone!=='undefined'&&Phone.chooseInvoice?button('Select PDF to share','Phone.chooseInvoice()'):'<label>Invoice PDF<input type=file accept="application/pdf" onchange="attachBill(this,\''+x.id+'\')"></label><div id="pdf-'+x.id+'">'+billControls(x)+'</div>')+act(x.done?'Reopen':company==='Dad'?'Confirm sent to auditor':'Mark reviewed','confirmBill',x)+act('Delete','removeEntry',x)+'</section>').join('')+'</section>'
+}
+function billControls(x){
+ const entry=billFiles.get(x.id)
+ return entry?'<a href="'+entry.url+'" target="_blank" rel="noopener noreferrer">Review '+esc(entry.file.name)+'</a> '+act('Approve and share PDF','shareBill',x):''
+}
+async function attachBill(input,id){
+ const file=input.files[0],prior=billFiles.get(id)
+ if(prior){URL.revokeObjectURL(prior.url);billFiles.delete(id)}
+ const box=$('#pdf-'+id)
+ box.textContent=''
+ if(!file)return
+ if(!file.name.toLowerCase().endsWith('.pdf')||await file.slice(0,5).text()!=='%PDF-')return alert('Select a PDF invoice.')
+ if(!input.isConnected||input.files[0]!==file||locked)return
+ billFiles.set(id,{file,url:URL.createObjectURL(file)})
+ box.innerHTML=billControls(record(id))
+}
+async function shareBill(id){
+ const x=record(id),file=billFiles.get(id)?.file
+ if(!file||locked||x.company!==company)return
+ if(!navigator.canShare?.({files:[file]}))return alert('Attach the reviewed PDF manually in your mail or messaging app. Verify the recipient before sending.')
+ if(!confirm(company+' · '+x.title+' · '+file.name+'\nOpen sharing? Verify the file and recipient before sending.'))return
+ try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')alert('Could not share. Attach the PDF manually.')}
+}
+function confirmBill(id){
+ const x=record(id)
+ if(x.done||confirm(company+' · '+x.title+(company==='Dad'?' — have you verified that the auditor received this invoice?':' — finished checking this invoice? This does not file GST.'))){
+  x.done=!x.done
+  save()
+ }
+}
+function invoiceKey(x){return JSON.stringify([x.company,x.title.trim().toLowerCase(),x.date.slice(0,7)])}
+function parseBilling(text,firm,period){
+ const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/)
+ const header=lines.shift().toLowerCase().replace(/"/g,'').split(',').map(s=>s.trim()).join(',')
+ const price=header==='date,item,unit,rate'
+ if(!price&&header!=='date,invoice,taxable,cgst,sgst,igst')throw Error('Check the column headings against a template.')
+ if(!lines.length||lines.length>1000)throw Error('Choose between 1 and 1,000 rows.')
+ const result=[],known=new Map()
+ const key=x=>price?JSON.stringify([x.company,x.title.toLowerCase(),x.date,+x.amount]):invoiceKey(x)
+ for(const x of group(price?'Price':'Invoice'))known.set(key(x),x)
+ const taxes=['taxable','cgst','sgst','igst']
+ for(const [i,line] of lines.entries()){
+  const invalid=()=>{throw Error('Check row '+(i+2)+'. Verify dates, selected month, unique invoices and non-negative amounts.')}
+  let rest=line+','
+  const cells=[]
+  while(rest){
+   const m=rest.match(/^(?:"((?:[^"]|"")*)"|([^",]*)),/)
+   if(!m)invalid()
+   cells.push((m[1]??m[2]).replaceAll('""','"').trim())
+   rest=rest.slice(m[0].length)
+  }
+  const [raw,name,unit]=cells
+  const date=raw.replace(/^(\d{2})[\/-](\d{2})[\/-](\d{4})$/,'$3-$2-$1')
+  if(cells.length!==(price?4:6)||!name||name.length>150||!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(Date.parse(date))||offsetDate(date,0)!==date||(!price&&!date.startsWith(period+'-')))invalid()
+  const amount=v=>{
+   if(!/^\d{1,9}(?:\.\d{1,2})?$/.test(v))invalid()
+   return v
+  }
+  const x={date,company:firm,kind:price?'Price':'Invoice',title:name}
+  if(price){if(unit.length>40)invalid();x.title=(name+' '+unit).trim();x.amount=amount(cells[3])}
+  else taxes.forEach((k,j)=>x[k]=amount(cells[j+2]))
+  const prior=known.get(key(x))
+  if(prior){
+   if(!price&&(prior.date!==date||taxes.some(k=>+prior[k]!==+x[k])||result.includes(prior)))invalid()
+   continue
+  }
+  known.set(key(x),x);result.push(x)
+ }
+ return result
+}
+async function importBills(input){
+ const f=input.files[0],firm=company,period=ledgerMonth()
+ if(!f)return
+ try{
+  if(f.size>1000000)throw Error('Choose a CSV under 1 MB.')
+  const rows=parseBilling(await f.text(),firm,period)
+  if(locked||!input.isConnected||company!==firm||ledgerMonth()!==period)return
+  if(!rows.length)return alert('All rows are already saved.')
+  if(!confirm('Save '+rows.length+' new '+rows[0].kind+' records for '+firm+'? Encrypted sync applies if enabled.\n'+rows.slice(0,4).map(x=>x.date+' · '+x.title+' · '+money(+(x.amount??x.taxable))).join('\n')))return
+  data.unshift(...rows.map(x=>({...x,id:crypto.randomUUID()})));save()
+ }catch(e){alert(e.message)}
+ finally{input.value=''}
+}
+function exportBills(){
+ if(!confirm('Export an unencrypted review file for '+company+'? Keep it private.'))return
+ const quote=s=>'"'+String(s).replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"'
+ const lines=invoiceList(company,ledgerMonth()).map(x=>[x.date,x.title,x.taxable,x.cgst,x.sgst,x.igst,x.done?'Checked':'Pending'].map(quote).join(','))
+ file(company+'-'+ledgerMonth()+'-review.csv',['Date,Invoice,Taxable,CGST,SGST,IGST,Review',...lines].join('\r\n'),'text/csv')
 }

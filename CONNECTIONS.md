@@ -21,3 +21,11 @@ Export an encrypted backup before updating. Install over the previous signed tes
 Close other DS tabs first. At https://rent.deepusiva.com/owner/more?tool=dataBackup sign in as the owner, choose the property, and select Connect DS Assistant under Data Backup. Approve a read-only session and unlock the new DS tab. Choose Start report. Keep both pages open. DS displays payment totals by period and status without writing them to the vault. The saved CSV report and the chat command “rent report” remain separate. The live report refreshes every two minutes while visible. The connection lasts up to 15 minutes and stops earlier if you leave either screen, change property or lock DS. Firebase reads can count toward usage limits.
 
 Under Expenses use Evening review for logged expenses and bank entries. Use the calendar button to import a 9 pm prompt, or enable browser alerts in Chat while DS is open and unlocked. “Daily report”, “loan status”, “upcoming payments” and “GST status” use saved DS entries only.
+
+## Billing in 1.5
+
+Choose the company first. The invoice view opens on the previous month. Use one row per invoice with Date,Invoice,Taxable,CGST,SGST,IGST or one row per item price with Date,Item,Unit,Rate. Save the spreadsheet as UTF-8 CSV with those headings. Use YYYY-MM-DD or DD/MM/YYYY and decimal amounts without currency symbols or grouping commas. Use zero for absent tax components. Select the invoice month before importing. Duplicate invoice numbers within a company and month need review. Keep adjustments, credit notes and other tax records separately.
+
+Ask “Price of rice for Uncle” or “GST summary for Dad last month”. Totals are for recorded sales invoices only. Verify against original records. This does not calculate tax payable or file a return.
+
+On Android choose Select PDF to share, check the filename and preview the invoice. Approve sharing and check the recipient in your chosen app. On desktop attach the PDF manually if the browser lacks file sharing. Confirm sent only after verifying delivery. Exported CSV files are unencrypted.
