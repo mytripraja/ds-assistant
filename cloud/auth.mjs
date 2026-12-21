@@ -1,15 +1,28 @@
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 const project='ds-assistant-e0cda'
 const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'))
-export async function owner(token,email,key=keys){
- if(!email?.trim()||!token)return null
+export function ownerAddress(value){
+ const email=String(value||'').trim().toLowerCase()
+ return /^[^\s@<>"',;:{}=]+@[^\s@<>"',;:{}=]+\.[^\s@<>"',;:{}=]+$/.test(email)?email:''
+}
+export async function verifyOwner(token,email,key=keys){
+ const expected=ownerAddress(email)
+ if(!expected)return {code:'owner_setup'}
+ if(!token)return {code:'missing_token'}
  try{
   const {payload:p}=await jwtVerify(token,key,{issuer:'https://securetoken.google.com/'+project,audience:project,algorithms:['RS256'],requiredClaims:['exp','iat','sub','auth_time']})
   const now=Date.now()/1000
-  if(p.aud===project&&p.sub&&p.sub.length<=128&&p.iat<=now&&p.auth_time<=now&&p.firebase?.sign_in_provider==='google.com'&&p.email_verified===true&&p.email?.toLowerCase()===email.trim().toLowerCase())return p.sub
- }catch{}
- return null
+  if(p.aud!==project||typeof p.sub!=='string'||!p.sub||p.sub.length>128||typeof p.auth_time!=='number'||p.iat>now+5||p.auth_time>now+5)return {code:'invalid_token'}
+  if(p.firebase?.sign_in_provider!=='google.com'||p.email_verified!==true||!p.email)return {code:'unverified_google'}
+  if(p.email.toLowerCase()!==expected)return {code:'wrong_account'}
+  return {uid:p.sub}
+ }catch(e){
+  if(e.code==='ERR_JWT_EXPIRED')return {code:'expired'}
+  if(['ERR_JOSE_GENERIC','ERR_JWKS_TIMEOUT'].includes(e.code)||e instanceof TypeError)return {code:'verification_unavailable'}
+  return {code:'invalid_token'}
+ }
 }
+export async function owner(...args){return (await verifyOwner(...args)).uid||null}
 export async function ask(provider,message,env,send=fetch){
  const gem=provider==='Gemini'
  if(!gem&&provider!=='Groq')throw Error()

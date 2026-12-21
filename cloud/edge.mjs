@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers'
-import {owner,ask,webKey} from './auth.mjs'
+import {verifyOwner,ownerAddress,ask,webKey} from './auth.mjs'
 import site from './worker.mjs'
 export class Vault extends DurableObject{
  constructor(ctx,env){
@@ -27,10 +27,10 @@ export default {async fetch(req,env){
  const u=new URL(req.url)
  if(u.pathname==='/')return env.ASSETS.fetch(new URL('/index.html',u))
  if(!u.pathname.startsWith('/api/'))return env.ASSETS.fetch(req)
- if(u.pathname==='/api/config')return reply(200,{apiKey:webKey(env.FIREBASE_WEB_KEY),configured:!!env.OWNER_EMAIL})
+ if(u.pathname==='/api/config')return reply(200,{apiKey:webKey(env.FIREBASE_WEB_KEY),configured:!!ownerAddress(env.OWNER_EMAIL)})
  if(req.headers.get('X-DS')!=='1'||(req.method!=='GET'&&req.headers.get('Origin')!==u.origin))return reply(403,{error:'Invalid origin'})
- const uid=await owner(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1],env.OWNER_EMAIL)
- if(!uid)return reply(401,{error:'Sign in with the owner Google account in Devices.'})
+ const {uid,code}=await verifyOwner(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1],env.OWNER_EMAIL)
+ if(!uid)return reply(code==='verification_unavailable'?503:401,{code,error:'Sign in with the owner Google account in Devices.'})
  if(u.pathname==='/api/status')return reply(200,{sync:true,ai:!!(env.GEMINI_API_KEY||env.GROQ_API_KEY)})
  if(u.pathname==='/api/chat'&&req.method==='POST'){
   try{

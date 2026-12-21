@@ -30,3 +30,8 @@ const fake='AIza'+'A'.repeat(35)
 assert.equal(webKey(JSON.stringify({vars:{FIREBASE_WEB_KEY:fake}})),fake)
 assert.equal(webKey(fake+' '+fake),'')
 assert.equal(webKey('other-key'),'')
+import {verifyOwner} from '../cloud/auth.mjs'
+assert.equal((await verifyOwner(token,'other@example.org',publicKey)).code,'wrong_account')
+assert.equal((await verifyOwner(token,'"owner@example.com"',publicKey)).code,'owner_setup')
+assert.equal((await verifyOwner(token,' OWNER@example.com ',publicKey)).uid,'test')
+assert.equal((await verifyOwner('broken',email,publicKey)).code,'invalid_token')
