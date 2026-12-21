@@ -162,7 +162,7 @@ function cloudSwitch(){
  return hosted?'<div class="modeBar">'+button(cloudAI?'✓ Cloud chat':'Cloud chat','switchAI(true)')+button(!cloudAI?'✓ On device':'On device','switchAI(false)')+'</div>':''
 }
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
-async function sendCloud(message){
+async function sendCloud(message,selected=provider){
  let ready=false
  try{ready=(await api('status')).ai}catch{}
  if(!ready){
@@ -172,13 +172,13 @@ async function sendCloud(message){
   }
   return
  }
- if(locked||!confirm('Send only this message to '+provider+'? Check for private details.\n\n'+message))return
+ if(locked||!confirm('Send only this message to '+selected+'? Check for private details.\n\n'+message))return
  chatBusy=true;updateChat()
  try{
-  const a=await api('chat','POST',{message,provider})
+  const a=await api('chat','POST',{message,provider:selected})
   if(!locked)turns.push({role:'assistant',content:a.answer})
- }catch{
-  if(!locked)turns.push({role:'assistant',content:edgeHost?'Provider unavailable. Select another provider and resend only if you approve.':'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
+ }catch(e){
+  if(!locked)turns.push({role:'assistant',content:edgeHost?(e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
  }finally{chatBusy=false;updateChat()}
 }
 if(hosted)window.addEventListener('online',()=>planSync(500))

@@ -35,3 +35,10 @@ assert.equal((await verifyOwner(token,'other@example.org',publicKey)).code,'wron
 assert.equal((await verifyOwner(token,'"owner@example.com"',publicKey)).code,'owner_setup')
 assert.equal((await verifyOwner(token,' OWNER@example.com ',publicKey)).uid,'test')
 assert.equal((await verifyOwner('broken',email,publicKey)).code,'invalid_token')
+for(const [status,reason,expected] of [[400,'API_KEY_INVALID',/rejected the key/],[403,'DENIED',/denied access/],[404,'',/model unavailable/],[429,'',/quota/],[503,'',/service error/]]){
+ await assert.rejects(ask('Gemini','hello',{GEMINI_API_KEY:' fake '},async(url,req)=>{
+  assert.ok(url.endsWith('/gemini-3.5-flash-lite:generateContent'))
+  assert.equal(req.headers['x-goog-api-key'],'fake')
+  return Response.json({error:{details:[{reason}],message:'private-content'}},{status})
+ }),e=>expected.test(e.message)&&!e.message.includes('private-content'))
+}

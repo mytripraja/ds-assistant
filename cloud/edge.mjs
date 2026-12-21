@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers'
-import {verifyOwner,ownerAddress,ask,webKey} from './auth.mjs'
+import {ChatError,verifyOwner,ownerAddress,ask,webKey} from './auth.mjs'
 import site from './worker.mjs'
 export class Vault extends DurableObject{
  constructor(ctx,env){
@@ -36,7 +36,7 @@ export default {async fetch(req,env){
   try{
    const {provider,message}=await req.json()
    return reply(200,{answer:await ask(provider,message,env)})
-  }catch{return reply(502,{error:'Provider unavailable'})}
+  }catch(e){return e instanceof ChatError?reply(e.status,{error:e.message}):reply(502,{error:'DS could not reach the AI service. Try again later.'})}
  }
  if(u.pathname!=='/api/vault')return reply(404,{})
  const vault=env.VAULT.getByName(uid)

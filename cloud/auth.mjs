@@ -23,19 +23,33 @@ export async function verifyOwner(token,email,key=keys){
  }
 }
 export async function owner(...args){return (await verifyOwner(...args)).uid||null}
+export class ChatError extends Error {
+ constructor(status,message){super(message);this.status=status}
+}
 export async function ask(provider,message,env,send=fetch){
  const gem=provider==='Gemini'
- if(!gem&&provider!=='Groq')throw Error()
- const key=gem?env.GEMINI_API_KEY:env.GROQ_API_KEY
- if(!key||typeof message!=='string'||!message.trim()||message.length>1200)throw Error()
+ if(!gem&&provider!=='Groq')throw new ChatError(400,'Choose Gemini or Groq.')
+ const setting=gem?'GEMINI_API_KEY':'GROQ_API_KEY'
+ const key=env[setting]?.trim().replace(/^"([^"]+)"$/,'$1')
+ if(!key||/[\s{}]/.test(key))throw new ChatError(503,'Check '+setting+' on the ds-assistant Worker. Enter only the key.')
+ if(typeof message!=='string'||!message.trim()||message.length>1200)throw new ChatError(400,'Enter a message of 1 to 1,200 characters.')
  const system='You are DS. Answer briefly in the requested language including Tamil or Tanglish. You cannot access accounts or take actions. Never claim that you did.'
- const url=gem?'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(env.GEMINI_MODEL||'gemini-2.5-flash')+':generateContent':'https://api.groq.com/openai/v1/chat/completions'
- const data=gem?{systemInstruction:{parts:[{text:system}]},contents:[{parts:[{text:message}]}],generationConfig:{maxOutputTokens:1200}}:{model:env.GROQ_MODEL||'llama-3.3-70b-versatile',messages:[{role:'system',content:system},{role:'user',content:message}],max_tokens:600}
+ const url=gem?'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(env.GEMINI_MODEL||'gemini-3.5-flash-lite')+':generateContent':'https://api.groq.com/openai/v1/chat/completions'
+ const data=gem?{systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:message}]}],generationConfig:{maxOutputTokens:1200}}:{model:env.GROQ_MODEL||'llama-3.3-70b-versatile',messages:[{role:'system',content:system},{role:'user',content:message}],max_tokens:600}
  const r=await send(url,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(gem?{'x-goog-api-key':key}:{Authorization:'Bearer '+key})},body:JSON.stringify(data)})
- if(!r.ok)throw Error()
+ if(!r.ok){
+  const detail=(await r.json().catch(()=>null))?.error
+  const reason=detail?.details?.find?.(x=>x.reason)?.reason||detail?.code
+  if(r.status===429)throw new ChatError(429,provider+' rate limit or quota reached. Check usage or wait before retrying.')
+  if(r.status===401||['API_KEY_INVALID','API_KEY_EXPIRED','invalid_api_key'].includes(reason))throw new ChatError(502,provider+' rejected the key. Check '+setting+' in Cloudflare.')
+  if(r.status===403||String(reason).startsWith('API_KEY_'))throw new ChatError(502,provider+' denied access. Check project permissions, API restrictions and regional availability.')
+  if(r.status===404||reason==='model_decommissioned')throw new ChatError(502,provider+' model unavailable. Check the selected model in the Worker settings.')
+  if(r.status===400)throw new ChatError(502,provider+' rejected the request (400). Check the API key and model settings.')
+  throw new ChatError(502,provider+' service error ('+r.status+'). Retry later.')
+ }
  const v=await r.json()
  const answer=gem?v.candidates?.[0]?.content?.parts?.map(x=>x.text).join(''):v.choices?.[0]?.message?.content
- if(!answer)throw Error()
+ if(!answer)throw new ChatError(502,v.promptFeedback?.blockReason||v.candidates?.[0]?.finishReason==='SAFETY'?'The provider blocked this request.':provider+' returned no text. Try a shorter question.')
  return answer
 }
 
