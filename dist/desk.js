@@ -55,19 +55,21 @@ function accounts(){
  return button('Add 3 WhatsApp and 19 email labels',"presets('Account')")+'<p>Local labels only. Use nicknames. Never enter passwords, OTPs or full bank numbers.</p>'+formBox('Account','<select name=channel>'+opts(['Bank','Email','WhatsApp'])+'</select>'+field('title','Account nickname'),'Add account')+
  ['Bank','Email','WhatsApp'].map(k=>'<h2>'+k+' · '+list.filter(x=>x.channel===k).length+'</h2>'+list.filter(x=>x.channel===k).map(x=>item(x,k==='Bank'?'Net recorded transactions '+money(group('Transaction').filter(t=>t.account===x.id).reduce((a,t)=>a+Number(t.amount)*(t.direction==='Credit'?1:-1),0)):'Manual handoff',act('Rename','revise',x))).join('')).join('')+
  '<h2>Bank transactions</h2><p>Paste a redacted transaction alert to prefill the amount and direction. Check the date and account before saving.</p><textarea id=alertText autocomplete=off placeholder="INR 450 debited"></textarea>'+button('Read locally','parseAlert()')+formBox('Transaction',accountSelect(['Bank'])+field('title','Description')+due('Date')+amt('amount','Amount ₹')+'<select name=direction>'+opts(['Debit','Credit'])+'</select>','Log transaction')+
- group('Transaction').map(x=>item(x,(record(x.account)?.title||'Removed account')+' · '+x.date+' · '+x.direction+' '+money(+x.amount))).join('')
+ group('Transaction').map(x=>item(x,(record(x.account)?.title||'Choose a sender')+' · '+x.date+' · '+x.direction+' '+money(+x.amount))).join('')
 }
 function accountSelect(kinds){return '<select name=account required><option value="">Choose account</option>'+group('Account').filter(x=>kinds.includes(x.channel)).map(x=>'<option value="'+x.id+'">'+esc(x.channel+' · '+x.title)+'</option>').join('')+'</select>'}
 function drafts(){
  return '<p>Add account labels in Accounts. To reply, open the original conversation after copying the approved text. Verify the sender and recipient in the destination app.</p>'+
  formBox('Draft',accountSelect(['Email','WhatsApp'])+field('title','Recipient or conversation')+'<textarea name=body required placeholder="Message or reply"></textarea>','Save for review')+
- group('Draft').map(x=>item(x,(record(x.account)?.title||'Removed account')+' · '+x.body,act('Review','review',x))).join('')
+ group('Draft').map(x=>item(x,(record(x.account)?.title||'Removed account')+' · '+x.body,senderPicker(x)+act('Review','review',x))).join('')
 }
 async function review(id){
  let x=record(id),a=record(x.account)
- if(!a)return alert('Account missing')
- if(!confirm('From '+a.title+' via '+a.channel+'\nTo '+x.title+'\n\n'+x.body+'\n\nApprove handoff? The destination app or clipboard can access this text. You must still press Send.'))return
- if(a.channel==='Email'&&/^[\w.+-]+@[\w.-]+\.[a-z]+$/i.test(x.title))location.href='mailto:'+x.title+'?body='+encodeURIComponent(x.body)
+ if(!a||a.kind!=='Account'||(x.channel&&x.channel!==a.channel))return alert('Add a matching label in Accounts and choose it in Drafts.')
+ const link=messageLink(a.channel,x.title,x.body)
+ const notice=link.startsWith('https:')?'WhatsApp will receive this number and text via wa.me. The URL may appear in browser history. Check the WhatsApp account.':link?'Check your sender in the mail app.':'Copy to clipboard and paste in the correct conversation.'
+ if(!confirm('From '+a.title+' via '+a.channel+'\nTo '+x.title+'\n\n'+x.body+'\n\n'+notice+' Approve handoff? You must still press Send.'))return
+ if(link)location.href=link
  else try{await navigator.clipboard.writeText(x.body);alert('Copied. Paste into the correct chat or reply and check it before sending.')}catch{alert('Clipboard unavailable. No message sent.')}
 }
 function solar(){
@@ -77,8 +79,8 @@ function solar(){
  return '<h2>Daily solar report</h2><div class=card>Today<strong>'+(today.length?sum(today)+' kWh':'No reading')+'</strong>Month to date · '+sum(readings.filter(x=>x.date.startsWith(month)&&x.date<=day))+' kWh</div><p>Enter daily generation from iSolarCloud for each plant. Live monitoring is disconnected.</p>'+formBox('Solar',field('title','Plant')+due('Generation date')+amt('kwh','Daily kWh','0'),'Save reading')+readings.map(x=>item(x,x.date+' · '+x.kwh+' kWh')).join('')
 }
 function toolsPage(){
- return '<h2>Event or function</h2>'+formBox('Event',field('title','Event name')+due('Date')+field('time','Local time','time'),'Save event')+group('Event').map(x=>item(x,x.date+' · '+x.time,act('Calendar','eventDate',x))).join('')+
- '<h2>Notepad</h2>'+formBox('Memo','<textarea required name=title placeholder="Keep a permanent note"></textarea>','Save note')+group('Memo').map(x=>item(x,x.date)).join('')
+ return handoffs()+'<h2>Event or function</h2>'+formBox('Event',field('title','Event name')+due('Date')+field('time','Local time','time'),'Save event')+group('Event').map(x=>item(x,x.date+' · '+x.time,act('Calendar','eventDate',x))).join('')+
+ '<h2>Notepad</h2>'+formBox('Memo','<textarea required name=title placeholder="Keep a permanent note"></textarea>','Save note')+group('Memo').map(x=>item(x,x.date,act('Save text file','noteFile',x))).join('')
 }
 function submitDesk(f){
  let x={date:day,...Object.fromEntries(new FormData(f)),kind:f.dataset.desk}
@@ -188,4 +190,87 @@ function routines(){
  formBox('Routine',field('title','Routine')+due('First day')+field('time','Time','time')+'<select name=cycle>'+opts(['Daily','Weekly'])+'</select>','Add routine')+
  button('Export all routines',"calendarPack(group('Routine'))")+'<p>Import the file into your calendar for alerts while DS is closed. Mark each routine done on Today.</p>'+
  group('Routine').map(x=>item(x,x.cycle+' from '+x.date+' · '+x.time,act('Edit time','revise',x))).join('')
+}
+
+// Rental Manager exports are snapshots. Never infer a debt from a missing row.
+function parseRentCSV(text){
+ const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/)
+ const header=lines.shift()
+ const full=header==='Month,House,Tenant Name,Rent Amount,Status,Payment Date,Mode,Application Number'
+ if(!full&&header!=='House ID,Tenant ID,Month,Amount,Status,Date')throw Error()
+ if(!lines.length||lines.length>3000)throw Error()
+ const seen=new Map()
+ for(const line of lines){
+  const cells=[]
+  let rest=line+','
+  while(rest){
+   const m=rest.match(/^(?:"((?:[^"]|"")*)"|([^",]*)),/)
+   if(!m)throw Error()
+   cells.push((m[1]??m[2]).replaceAll('""','"').trim())
+   rest=rest.slice(m[0].length)
+  }
+  if(cells.length!==(full?8:6))throw Error()
+  const house=cells[full?1:0],period=cells[full?0:2],amount=cells[3],status=cells[4].toLowerCase()
+  if(!house||house.length>100||!period||period.length>32||!/^\d{1,9}(?:\.\d{1,2})?$/.test(amount)||!/^[-a-z_ ]{1,40}$/.test(status))throw Error()
+  const key=JSON.stringify([house,period,full?cells[7]:cells[5]])
+  const value={house,period,amount:+amount,status}
+  if(seen.has(key)&&JSON.stringify(value)!==JSON.stringify(seen.get(key)))throw Error()
+  seen.set(key,value)
+ }
+ return [...seen.values()]
+}
+function rentReport(rows){
+ const approved=rows.filter(x=>x.status==='approved')
+ return rows.length+' payments · Approved '+money(total(approved))+' · Awaiting approval '+money(total(rows.filter(x=>x.status==='waiting_approval')))+' · Other statuses '+rows.filter(x=>!['approved','waiting_approval'].includes(x.status)).length
+}
+function rentBridge(){
+ const x=group('RentExport')[0]
+ const rows=x?JSON.parse(x.body):[]
+ return '<section class=card><h2>Rental Manager</h2><p>Export rent payments from Data Backup or Google Sheets Export. Import a fresh CSV to replace the last report. Manual rent reminders stay separate.</p><input type=file accept=".csv,text/csv" onchange="loadRent(this)">'+(x?'<h3>Imported '+esc(x.date)+'</h3>'+esc(rentReport(rows))+'<details><summary>Payment history</summary>'+rows.map(r=>'<p>'+esc([r.period,r.house,r.status,money(r.amount)].join(' · '))+'</p>').join('')+'</details>'+act('Remove report','removeEntry',x):'')+'</section>'
+}
+async function loadRent(input){
+ const f=input.files[0]
+ if(!f||locked)return
+ try{
+  if(f.size>1000000)throw Error()
+  const rows=parseRentCSV(await f.text())
+  if(locked||!input.isConnected||!confirm(rentReport(rows)+'\nReplace the DS report with these house IDs, periods, amounts and statuses? Encrypted sync applies if enabled.'))return
+  const old=group('RentExport')[0]
+  if(old){old.body=JSON.stringify(rows);old.date=day;save()}
+  else add({kind:'RentExport',title:'Rental Manager',body:JSON.stringify(rows),date:day})
+ }catch{alert('Use a valid Rental Manager payments CSV with up to 3,000 rows. Check conflicting entries.')}
+ finally{input.value=''}
+}
+function noteFile(id){file('DS-note.txt',record(id).title)}
+function openDial(id){
+ const x=record(id)
+ if(!x||!/^\+?\d{7,15}$/.test(x.number)||!confirm('Open dialer for '+x.number+'? You place the call.'))return
+ if(typeof Phone!=='undefined')Phone.dial(x.number)
+ else location.href='tel:'+x.number
+}
+function openAlarm(id){
+ const x=record(id)
+ if(typeof Phone!=='undefined'&&confirm('Open Clock for the next occurrence of '+x.time+'? Check the repeat settings.'))Phone.alarm(...x.time.split(':').map(Number))
+}
+function handoffs(){
+ return '<h2>Calls and alarms</h2><p>Review before dialing. DS cannot answer incoming calls. Calendar files require import. Android Clock opens from the installed APK.</p>'+
+ group('Callback').map(x=>item(x,x.date,act('Open dialer','openDial',x))).join('')+
+ group('Alarm').map(x=>item(x,x.date+' · '+x.time,act('Calendar','eventDate',x)+(typeof Phone!=='undefined'?act('Open Clock','openAlarm',x):''))).join('')
+}
+function messageLink(channel,to,body){
+ if(channel==='Email'&&/^[\w.+-]+@[\w.-]+\.[a-z]+$/i.test(to))return 'mailto:'+to+'?body='+encodeURIComponent(body)
+ if(channel==='WhatsApp'&&/^\+?[1-9]\d{9,14}$/.test(to)){
+  const digits=to.replace(/^\+/,'')
+  if(!to.startsWith('+')&&digits.length!==10)return ''
+  return 'https://wa.me/'+(digits.length===10&&!to.startsWith('+')?'91':'')+digits+'?text='+encodeURIComponent(body)
+ }
+ return ''
+}
+function assignSender(id,value){
+ const x=record(id),a=record(value)
+ if(x&&a?.kind==='Account'&&a.channel===x.channel){x.account=value;save()}
+}
+function senderPicker(x){
+ if(!['Email','WhatsApp'].includes(x.channel))return ''
+ return '<label>'+x.channel+' sender label<select onchange="assignSender(\''+x.id+'\',this.value)"><option value="">Select account</option>'+group('Account').filter(a=>a.channel===x.channel).map(a=>'<option value="'+a.id+'" '+(x.account===a.id?'selected':'')+'>'+esc(a.title)+'</option>').join('')+'</select></label>'
 }

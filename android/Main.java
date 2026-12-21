@@ -154,6 +154,9 @@ public class Main extends Activity implements RecognitionListener {
    if(output!=null)return;output=text;
    startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(name.endsWith(".ics")?"text/calendar":name.endsWith(".json")?"application/json":"text/plain").putExtra(Intent.EXTRA_TITLE,name),3);
   });}
+  @JavascriptInterface public void dial(String number){
+   if(number!=null&&number.matches("[+]?\\d{7,15}"))runOnUiThread(()->launch(new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",number,null))));
+  }
   @JavascriptInterface public void alarm(int h,int m){runOnUiThread(()->{
    if(h>=0&&h<24&&m>=0&&m<60)launch(new Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR,h).putExtra(AlarmClock.EXTRA_MINUTES,m).putExtra(AlarmClock.EXTRA_MESSAGE,"DS reminder").putExtra(AlarmClock.EXTRA_SKIP_UI,false));
   });}

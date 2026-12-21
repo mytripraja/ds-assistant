@@ -83,7 +83,7 @@ function personalAction(s){
  }
  s=s.replace(/^remind me (today|tomorrow) at (.+? [ap]\.?\s*m\.?) to (.+)$/i,'remind me to $3 $1 at $2')
  if(/\b(?:paid|spent|bought|dinner|lunch|breakfast)\b/i.test(s))s=s.replace(/\b(?:you|u) (?:pee|p) (?:eye|i)$/i,'UPI')
- const result=localAssistant(s)
+ const result=deskCommand(s)||localAssistant(s)
  if(result)return result
  s=s.replace(/^(?:naalaiku|naalai|நாளை) (.+?) (?:remind pannu|நினைவூட்டு)$/i,'remind me to $1 tomorrow')
     .replace(/^(?:குறிப்பு|note pannu)[: ]+/i,'note ')
@@ -253,4 +253,49 @@ async function checkAlerts(){
  try{
   if(await notifyDesk(n?'You have a reminder due. Open DS to review.':'Your morning briefing is ready. Open Chat and tap My day.','ds-'+stamp))localStorage.dsLastAlert=stamp
  }catch{}finally{alertBusy=false}
+}
+
+function spokenNumber(value){
+ const names='zero one two three four five six seven eight nine'.split(' ')
+ const digits=value.toLowerCase().replace(/^plus /,'+').replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|oh)\b/g,w=>w==='oh'?'0':names.indexOf(w)).replace(/[ ()-]/g,'')
+ return /^\+?\d{7,15}$/.test(digits)?digits:value
+}
+function deskCommand(s){
+ if(/^(?:rent report|rental report|rent status|show rent payments|rent evlo vandhuchu)$/i.test(s)){
+  const x=group('RentExport')[0]
+  return x?'Imported '+x.date+' · '+rentReport(JSON.parse(x.body)):'Open Rent to import your Rental Manager CSV.'
+ }
+ if(/^(?:read my notes|show my notes|my notes|en notes|என் குறிப்புகள்)$/i.test(s))return group('Memo').slice(0,5).map(x=>x.title).join('\n')||'No saved notepad entries.'
+ const memo=s.match(/^(?:write in notepad|save (?:a )?note|notepad|note eduthu vai|குறித்து வை)[: ]+(.+)$/i)
+ if(memo){add({kind:'Memo',title:memo[1],date:day});return 'Saved in Planner → Notepad. Choose Save text file to open in Notepad.'}
+ const msg=s.match(/^(?:(?:draft|send|write) (?:an? )?)?(what(?:s|’s|'s) ?app|e-?mail|mail)(?: message)?(?: to)? (.+?) (?:saying|message|that|sollu) (.+)$/i)
+ if(msg){
+  const channel=/^w/i.test(msg[1])?'WhatsApp':'Email'
+  const title=channel==='Email'?msg[2].replace(/ at /gi,'@').replace(/ dot /gi,'.'):spokenNumber(msg[2])
+  add({kind:'Draft',channel,title,body:msg[3],date:day})
+  return 'Saved a '+channel+' draft for '+title+'. Choose a sender in Drafts and review. Nothing sent.'
+ }
+ if(/^(?:send |write |draft )?(?:whats ?app|email|mail)\b/i.test(s))return 'Try “WhatsApp to phone number saying I will call later” or “Email to name@example.com saying Please send the invoice”.'
+ const call=s.match(/^(?:call(?: back)?|dial|phone|கால் பண்ணு) (.+)$/i)
+ if(call){
+  const number=spokenNumber(call[1])
+  if(!/^\+?\d{7,15}$/.test(number))return 'Please provide the phone number. Try “call” followed by the digits.'
+  add({kind:'Callback',number,title:'Call '+number,date:day})
+  return 'Call ready in Planner. Check the number before opening the dialer.'
+ }
+ if(/^(?:(?:set|create) (?:an? )?)?(?:alarm|அலாரம்)\b|^wake me (?:up )?at |^அலாரம் /i.test(s)){
+  const {time,date}=readWhen(s)
+  if(!time||/\b(?:every|daily|repeat|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(s))return 'For a one-time alarm, say “set an alarm at seven am”. Set repeats in Clock.'
+  const target=date||(time<=new Date().toTimeString().slice(0,5)?offsetDate(day,1):day)
+  add({kind:'Alarm',date:target,time,title:'DS alarm'})
+  return 'Prepared '+target+' at '+time+'. Open Planner to finish in Clock or import the calendar file. No alarm is active yet.'
+ }
+ const event=s.match(/^(?:schedule|create event|add event) (.+?) (today|tomorrow) at (.+)$/i)
+ if(event){
+  const {date,time}=readWhen(event[2]+' at '+event[3])
+  if(!time)return 'Please include AM or PM.'
+  add({kind:'Event',title:event[1],date,time})
+  return 'Event saved in Planner for '+date+' at '+time+'. Choose Calendar to export.'
+ }
+ return null
 }

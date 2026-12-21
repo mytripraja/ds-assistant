@@ -167,13 +167,31 @@ function wakeCommand(raw,waiting=false){
  return waiting?text:null
 }
 function voiceDeck(){
- const wake=typeof Phone==='undefined'&&localStorage.lang!=='ta-IN'?button('Enable Hey DS','listenForDS()'):''
+ const wake=typeof Phone==='undefined'&&localStorage.lang!=='ta-IN'?button('Enable Hey DS','listenForDS()')+button('Tune Hey DS','tuneWake()'):''
  return '<section class="voiceDeck"><div><strong>Voice assistant</strong><small>Speak once or say “Hey DS, my day”. '+(wake?'Listens locally in English for one request or 4 minutes. Keep this tab visible.':'Tamil needs an offline speech pack.')+'</small></div><div class="row">'+button('Speak offline','offlineChat()')+wake+button('My day','readBriefing()')+'</div></section>'
 }
 function readBriefing(){
  stopAudio()
  const content=briefing()
  turns.push({role:'assistant',content});updateChat();speak(content)
+}
+let sessionWake=''
+function tuneWake(){
+ if(locked||document.hidden||page!=='Chat')return
+ stopAudio()
+ const mic=listener=new EnglishSpeech()
+ mic.readyText='Say Hey DS alone now. Review the words before using them.'
+ mic.onend=()=>{if(listener===mic)listener=null}
+ mic.onresult=e=>{
+  if(locked||listener!==mic||page!=='Chat'||document.hidden)return
+  const heard=e.results[0][0].transcript.toLowerCase().trim()
+  if(!/^[a-z]{1,12}( [a-z]{1,12}){1,3}$/.test(heard))return alert('Try again with a short two to four word phrase.')
+  if(confirm('Use “'+heard+'” as an extra wake phrase until you reload or lock DS? Common phrases can wake DS accidentally.')){
+   sessionWake=heard
+   listenForDS()
+  }
+ }
+ mic.start()
 }
 function listenForDS(){
  if(locked||document.hidden||page!=='Chat'||chatBusy)return
@@ -228,7 +246,7 @@ function listenForDS(){
   if(window.speechSynthesis?.speaking)return
   const now=Date.now()
   if(keyword&&now<until)return
-  const command=wakeCommand(text,now<until&&now>=ignoreUntil)
+  const command=sessionWake&&text.toLowerCase()===sessionWake?'':wakeCommand(text,now<until&&now>=ignoreUntil)
   if(command===null){
    if(now>=until)mic.signal('Sound detected. I missed “Hey DS”. Try again or tap Wake now.')
    return

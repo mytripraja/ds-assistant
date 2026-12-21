@@ -34,7 +34,7 @@ public class Wake extends Service {
   try{
    Model model=LocalSpeech.get(this);
    if(!running)return;
-   try(Recognizer rec=new Recognizer(model,16000f,"[\"hey d s\",\"hi d s\",\"hello d s\",\"hey dee ess\",\"hi dee ess\",\"hello dee ess\",\"[unk]\"]")){
+   try(Recognizer rec=new Recognizer(model,16000f,"[\"hey d s\",\"hi d s\",\"hello d s\",\"hey dee ess\",\"hi dee ess\",\"hello dee ess\",\"hey dee es\",\"hi dee es\",\"hello dee es\",\"[unk]\"]")){
     mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,16,2,Math.max(16384,AudioRecord.getMinBufferSize(16000,16,2)));
     mic.startRecording();short[] samples=new short[3200];
     while(running){
@@ -48,7 +48,7 @@ public class Wake extends Service {
      if(n<=0)throw new IOException();
      if(!rec.acceptWaveForm(samples,n))continue;
      String text=new JSONObject(rec.getResult()).optString("text").trim();
-     if(running&&text.matches("(hey|hi|hello) (dee|d) (ess|s)")){
+     if(running&&text.matches("(hey|hi|hello) (dee|d) (ess|es|s)")){
       pauseFor(3500);
       if(!getSystemService(KeyguardManager.class).isDeviceLocked()&&Main.visible!=null){
        Main a=Main.visible;
