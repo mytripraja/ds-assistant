@@ -107,6 +107,7 @@ class EnglishSpeech{
    rec.on('result',e=>{
     const text=e.result?.text?.trim()
     if(!text||this.closed)return
+    if(this.wakeText)return this.wakeText(text)
     this.finish()
     try{this.onresult?.({results:[[{transcript:text}]],resultIndex:0})}finally{this.onend?.()}
    })
@@ -114,7 +115,8 @@ class EnglishSpeech{
    node.onaudioprocess=e=>{if(!this.closed)rec.acceptWaveform(e.inputBuffer)}
    this.source=ctx.createMediaStreamSource(stream)
    this.source.connect(node);node.connect(ctx.destination)
-   showMic('Listening · speak now, then pause.')
+   showMic(this.readyText||'Listening · speak now, then pause.')
+   if(this.wakeText){this.limit=setTimeout(()=>this.abort(),240000);return}
    this.limit=setTimeout(()=>{rec.retrieveFinalResult();this.endTimer=setTimeout(()=>this.fail('No clear speech heard. Check your Windows input device and try again.'),1300)},15000)
   }catch(e){
    this.fail(e.name==='NotAllowedError'?'Microphone blocked. Allow the microphone in your browser and Windows Settings → Privacy & security → Microphone.':e.message||'Could not open microphone.')
@@ -129,4 +131,53 @@ class EnglishSpeech{
  }
  abort(){this.finish();this.onend?.()}
  stop(){this.finish()}
+}
+
+// Foreground only. The recognizer discards speech before the wake phrase.
+function wakeCommand(raw,waiting=false){
+ const text=raw.trim()
+ const stripped=stripGreeting(text)
+ if(stripped!==text)return stripped
+ return waiting?text:null
+}
+function voiceDeck(){
+ const wake=typeof Phone==='undefined'&&localStorage.lang!=='ta-IN'?button('Enable Hey DS','listenForDS()'):''
+ return '<section class="voiceDeck"><div><strong>Voice assistant</strong><small>Speak once or say “Hey DS, my day”. '+(wake?'Listens locally in English for one request or 4 minutes. Keep this tab visible.':'Tamil needs an offline speech pack.')+'</small></div><div class="row">'+button('Speak now',"dictate(\'chatInput\')")+wake+button('My day','readBriefing()')+'</div></section>'
+}
+function readBriefing(){
+ stopAudio()
+ const content=briefing()
+ turns.push({role:'assistant',content});updateChat();speak(content)
+}
+function listenForDS(){
+ if(locked||document.hidden||page!=='Chat'||chatBusy)return
+ if($('#chatInput').value.trim())return alert('Send or clear the current draft first.')
+ stopAudio()
+ const mic=listener=new EnglishSpeech()
+ const ready='Listening locally · Say “Hey DS” followed by your request.'
+ let until=0,timer
+ mic.onend=()=>{clearTimeout(timer);if(listener===mic)listener=null}
+ mic.wakeText=text=>{
+  if(listener!==mic||locked||document.hidden||page!=='Chat')return mic.abort()
+  if(window.speechSynthesis?.speaking||chatBusy)return
+  const command=wakeCommand(text,Date.now()<until)
+  if(command===null)return
+  clearTimeout(timer)
+  if(!command){
+   until=Date.now()+8000
+   showMic('I’m listening · Say your request now.')
+   timer=setTimeout(()=>{if(listener===mic)showMic(ready)},8000)
+   return
+  }
+  until=0
+  if(/^(cancel|stop|stop listening)$/i.test(command))return mic.abort()
+  const field=$('#chatInput')
+  if(!field||field.value.trim())return mic.abort()
+  mic.abort()
+  field.value=command
+  resetIdle()
+  askBrain(true)
+ }
+ mic.readyText=ready
+ mic.start()
 }

@@ -46,3 +46,10 @@ body:has(nav:empty) main{grid-template-columns:1fr}.welcome>div{padding:27px}.we
 @media(max-width:550px){.hero .scene{width:100%}.hero:after{background:linear-gradient(90deg,#373572b0,#30336e42)}.grid .card{padding:9px}.grid .card small{font-size:11px}.grid .card strong{font-size:18px}.hero p{text-shadow:0 1px 4px #171842}.row{padding:13px}}
 
 .hero>.scene{position:absolute;z-index:-2}.hero>form,.hero>p,.hero>h2,.hero>select{z-index:1}.hero input{background:white}.welcome .scene{object-fit:cover}.welcome h1{font-family:Georgia,serif;font-weight:400}.topline small{color:#5d6090}
+.voiceDeck{background:linear-gradient(120deg,#312776,#5742c4);color:white;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:22px;border-radius:21px;margin-bottom:18px}
+.voiceDeck strong{font-size:1.3rem;color:white}
+.voiceDeck small{display:block;max-width:46ch;color:#eeeaff;margin-top:6px;line-height:1.5}
+.voiceDeck button{background:white;color:#312776;border:none}
+.voiceDeck button:first-child{background:#b3f4dd;color:#133b36;font-weight:700}
+.voiceDeck .row,.modeBar{flex-wrap:wrap}
+#micStatus{z-index:20;box-shadow:0 5px 20px #24195126}

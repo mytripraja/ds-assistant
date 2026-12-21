@@ -162,7 +162,7 @@ function cloudSwitch(){
  return hosted?'<div class="modeBar">'+button(cloudAI?'✓ Cloud chat':'Cloud chat','switchAI(true)')+button(!cloudAI?'✓ On device':'On device','switchAI(false)')+'</div>':''
 }
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
-async function sendCloud(message,selected=provider){
+async function sendCloud(message,selected=provider,spoken=false){
  let ready=false
  try{ready=(await api('status')).ai}catch{}
  if(!ready){
@@ -176,7 +176,7 @@ async function sendCloud(message,selected=provider){
  chatBusy=true;updateChat()
  try{
   const a=await api('chat','POST',{message,provider:selected})
-  if(!locked)turns.push({role:'assistant',content:a.answer})
+  if(!locked){turns.push({role:'assistant',content:a.answer});if(page==='Chat'&&!document.hidden&&(spoken||autoRead))readLast()}
  }catch(e){
   if(!locked)turns.push({role:'assistant',content:edgeHost?(e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
  }finally{chatBusy=false;updateChat()}

@@ -32,8 +32,8 @@ openSnapshot(data,base);locked=false;resetIdle();if(edgeHost&&location.hash==='#
 function stopAudio(){if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();else if(!locked)refresh()})
 function refresh(){if(locked)return;if(data.some(x=>x.expires<=Date.now())||new Date().toDateString()!==new Date(day+'T12:00').toDateString())save()}
-setInterval(refresh,30000)
-function speak(s){if(typeof Phone!=='undefined'&&Phone.speakText)return Phone.speakText(s,localStorage.lang==='ta-IN'?'ta':'en');let v=window.speechSynthesis?.getVoices().find(x=>x.localService&&x.lang.startsWith(localStorage.lang==='ta-IN'?'ta':'en'));if(v){let u=new SpeechSynthesisUtterance(s);u.voice=v;speechSynthesis.speak(u)}}
+setInterval(()=>{refresh();checkAlerts()},20000)
+function speak(s){if(typeof Phone!=='undefined'&&Phone.speakText)return Phone.speakText(s,localStorage.lang==='ta-IN'?'ta':'en');let v=window.speechSynthesis?.getVoices().find(x=>x.localService&&x.lang.startsWith(/[஀-௿]/.test(s)?'ta':'en'));if(v){let u=new SpeechSynthesisUtterance(s);u.voice=v;speechSynthesis.speak(u)}}
 async function voice(){
 if(typeof Phone!=='undefined')return nativeVoice()
 if(listener){stopAudio();$('#reply').textContent='Listening stopped.';return}

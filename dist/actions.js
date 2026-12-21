@@ -74,6 +74,11 @@ function mealAction(s){
  return result.join(' ')
 }
 function personalAction(s){
+ s=stripGreeting(s)
+ const result=localAssistant(s)
+ if(result)return result
+ s=s.replace(/^(?:naalaiku|naalai|நாளை) (.+?) (?:remind pannu|நினைவூட்டு)$/i,'remind me to $1 tomorrow')
+    .replace(/^(?:குறிப்பு|note pannu)[: ]+/i,'note ')
  const note=s.match(/^(?:take a note|note|remember that)[: ]+(.+)/i)
  if(note){add({kind:'Memo',title:note[1],date:day});return 'Saved in Planner → Notepad.'}
  const task=s.match(/^remind me to (.+)/i)
@@ -122,4 +127,118 @@ function routeSpeech(s){
  const answer=personalAction(s)
  if(!answer)return false
  reply=answer;render();speak(answer);return true
+}
+
+// These commands stay in the vault even when cloud chat is selected.
+function stripGreeting(s){
+ return s.trim().replace(/^(?:hey|hi|hello|ஹே|ஹாய்|ஹலோ)[ ,]+(?:d[. ]*s\b|dee (?:ess|es)\b|the (?:ess|es)\b|டி *எஸ்)[, .!?]*/i,'').trim()
+}
+function briefing(tomorrow=false){
+ const target=tomorrow?offsetDate(day,1):day
+ const due=data.filter(x=>x.kind==='Routine'?forToday(x,target)&&x.completed!==target:['Task','Request','Rent','Bill','Insurance','Important','Loan','Recurring','Event','Domain'].includes(x.kind)&&!x.done&&x.date&&(tomorrow?x.date===target:x.date<=target)&&x.completed!==target)
+ due.sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')))
+ const items=due.slice(0,10).map(x=>(x.date<target?'Overdue '+x.date+' · ':'')+(x.time?x.time+' · ':'')+x.title)
+ const spend=money(total(group('Expense').filter(x=>x.date===day)))
+ return [(tomorrow?'Tomorrow':'Today')+' · '+due.length+' due',...items,due.length>10?'Plus '+(due.length-10)+' more.':'',tomorrow?'':'Spent today · '+spend].filter(Boolean).join('\n')
+}
+function localAssistant(text){
+ const s=text.trim().replace(/[.?!]+$/,'')
+ if(!s)return 'I’m here. How can I help?'
+ if(/^(?:my day|morning briefing|daily briefing|good morning|today.s tasks|what.s due today|what do i have today|இன்றைய வேலை|இன்று என்ன வேலை|இன்றைய பணிகள்|காலை வணக்கம்|inn?ai?ku enna velai|inniku enna velai)$/i.test(s))return briefing()
+ if(/^(?:tomorrow.s tasks|what.s due tomorrow|my day tomorrow|naalaiku enna velai|நாளை என்ன வேலை)$/i.test(s))return briefing(true)
+ if(/^(?:inn?iku evlo selavu|innaiku evlo selavu|இன்று எவ்வளவு செலவு)$/i.test(s))return money(total(group('Expense').filter(x=>x.date===day)))+' spent today.'
+ const car=group('Vehicle')[0]
+ if(/^(?:(?:what is|what.s|tell me|show) )?(?:my |en |என் )?(?:car|vehicle|கார்) (?:number|registration number|எண்)(?: enna| என்ன)?$/i.test(s))return car?.plate?'Your saved vehicle number is '+car.plate+'.':'No saved number. Try “Remember my car number is TN 01 AB 1234”.'
+ const plate=s.match(/^(?:remember (?:that )?)?(?:my |en |என் )?(?:car|vehicle|கார்) (?:number|registration number|எண்)(?: is)?[: ]+(.+)$/i)
+ if(plate){
+  const value=plate[1].replace(/[ .-]/g,'').toUpperCase()
+  if(!/^[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{3,4}$/.test(value))return 'Please type the registration, for example TN 01 AB 1234.'
+  if(car?.plate&&car.plate!==value)return 'A different vehicle is already saved. Review the change in Vehicle.'
+  if(!car)add({kind:'Vehicle',plate:value,title:value,date:day})
+  else if(!car.plate){car.plate=value;car.title=value;save()}
+  return 'Saved '+value+' for future service complaints. Review it in Vehicle.'
+ }
+ const sender=s.match(/^(?:remember (?:that )?)?my personal (?:email|gmail)(?: address)? is (.+)$/i)
+ if(sender){
+  const value=sender[1].replace(/ at /gi,'@').replace(/ dot /gi,'.').replace(/\s/g,'')
+  if(!emailOK(value))return 'Please type the full sender email address.'
+  if(car?.sender&&car.sender!==value)return 'Review the existing sender in Vehicle before changing it.'
+  if(car){car.sender=value;save()}
+  else add({kind:'Vehicle',title:'Service profile',sender:value,date:day})
+  return 'Saved the sender for vehicle complaints. Nothing was sent.'
+ }
+ if(/^(what is|what.s|recall|tell me) my personal (email|gmail)( address)?$/i.test(s))return car?.sender||'No saved vehicle sender yet.'
+ const fact=s.match(/^remember (?:that )?my (.{1,50}?) is (.{1,160})$/i)
+ const lookup=s.match(/^(?:what is|what.s|recall|tell me) my (.{1,50})$/i)
+ if(fact||lookup){
+  const name=(fact||lookup)[1].trim().toLowerCase()
+  const old=group('Memo').find(x=>x.memory===name)
+  if(lookup&&old)return old.title
+  if(lookup&&/^(?:personal gmail|personal email|service email|showroom|name|wifi|address|usual|preferred)/i.test(name))return 'No saved '+name+'. Say “Remember my '+name+' is …”.'
+
+  if(fact){
+   if(/\b(password|otp|cvv|pin|passphrase|secret|api key|card number)\b/i.test(s))return 'Please keep credentials out of DS memory.'
+   const title=name+' · '+fact[2]
+   if(old){old.title=title;old.date=day;save()}
+   else add({kind:'Memo',memory:name,title,date:day})
+   return 'Remembered '+name+'. Review or delete it in Planner → Notepad.'
+  }
+ }
+ const price=s.match(/^(?:price of|last price of) (.+)$/i)
+ if(price){
+  const item=matches(price[1])[0]
+  return company+' · '+(item?item.title+' '+money(+item.amount)+' on '+item.date:'No saved price. Choose a company in Billing.')
+ }
+ const quick=s.match(/^(?:temporary note|temp note|தற்காலிக குறிப்பு)[: ]+(.+)/i)
+ if(quick){add({kind:'Note',title:quick[1],date:day});return 'Temporary note saved on this device for 24 hours.'}
+ const relative=s.replace(/^remind me in ([a-z -]+?) (minutes?|hours?) to /i,(all,n,u)=>n.split(/[ -]/).every(w=>unitWords.includes(w)||tensWords.includes(w))?'remind me in '+amountWords(n)+' '+u+' to ':all)
+ const later=relative.match(/^remind me in (\d{1,4}) (minutes?|hours?) to (.+)$/i)
+ if(later){
+  if(!+later[1])return 'Choose a future time.'
+  const at=new Date(Date.now()+60000*Number(later[1])*(/^hour/i.test(later[2])?60:1))
+  const local=new Date(+at-at.getTimezoneOffset()*60000).toISOString()
+  const date=local.slice(0,10),time=local.slice(11,16)
+  add({kind:'Task',title:later[3],date,time})
+  return 'Task saved for '+date+' at '+time+'. Use Calendar for an alert outside DS.'
+ }
+ return null
+}
+
+function reminderSettings(){
+ if(typeof Phone!=='undefined'||!('Notification' in window))return ''
+ return '<details class="card"><summary>Browser reminders · '+(localStorage.dsAlerts==='yes'&&Notification.permission==='granted'?'On':'Off')+'</summary><p>At 8 am and when timed tasks, bills or routines are due, DS can show a private notification. Keep DS open and unlocked. Use Calendar when DS is closed. Background tabs may be delayed.</p>'+button(localStorage.dsAlerts==='yes'?'Turn off alerts':'Enable alerts','toggleAlerts()')+button('Test alert','testReminder()')+'</details>'
+}
+async function notifyDesk(text,tag){
+ const reg=await navigator.serviceWorker?.getRegistration()
+ if(locked||Notification.permission!=='granted')return false
+ if(reg?.active)await reg.showNotification('DS Assistant',{body:text,tag,icon:'/icon192.png'})
+ else new Notification('DS Assistant',{body:text,tag})
+ return true
+}
+async function testReminder(){
+ if(Notification.permission!=='granted')return alert('Enable alerts first. If blocked, allow notifications in site settings.')
+ try{await notifyDesk('Your private reminders are ready.','ds-test')}catch{alert('Check browser and system notification settings.')}
+}
+async function toggleAlerts(){
+ if(localStorage.dsAlerts==='yes'){localStorage.dsAlerts='no';render();return}
+ if(await Notification.requestPermission()!=='granted')return alert('Notifications are off. Allow them in site settings to enable reminders.')
+ if(locked)return
+ localStorage.dsAlerts='yes';render();testReminder()
+}
+function dueAlerts(date,time){
+ return data.filter(x=>x.time&&x.time.slice(0,5)===time&&!x.done&&
+  (x.kind==='Routine'?forToday(x,date)&&x.completed!==date:
+   ['Task','Bill','Loan','Event','Insurance','Important','Recurring','Rent','Domain'].includes(x.kind)&&x.date===date))
+}
+let alertBusy=false
+async function checkAlerts(){
+ if(locked||alertBusy||localStorage.dsAlerts!=='yes'||window.Notification?.permission!=='granted')return
+ const now=new Date(),time=now.toTimeString().slice(0,5),stamp=day+'T'+time
+ if(localStorage.dsLastAlert===stamp)return
+ const n=dueAlerts(day,time).length
+ if(!n&&time!=='08:00')return
+ alertBusy=true
+ try{
+  if(await notifyDesk(n?'You have a reminder due. Open DS to review.':'Your morning briefing is ready. Open Chat and tap My day.','ds-'+stamp))localStorage.dsLastAlert=stamp
+ }catch{}finally{alertBusy=false}
 }

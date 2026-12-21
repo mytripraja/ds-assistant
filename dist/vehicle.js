@@ -40,6 +40,7 @@ function beginVehicle(s){
  return true
 }
 function readWhen(s){
+ s=s.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: (fifteen|thirty|forty five))? ([ap])\.?\s*m\b/gi,(_,h,m,a)=>unitWords.indexOf(h.toLowerCase())+(m?':'+amountWords(m):'')+' '+a+'m')
  const match=s.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m|p\.?m)\b/i)
  const iso=s.match(/\b\d{4}-\d\d-\d\d\b/)
  let date=iso?.[0]||(/tomorrow|naalaiku|naalai|நாளை/i.test(s)?offsetDate(day,1):/today|inniku|இன்று/i.test(s)?day:'')

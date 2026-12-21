@@ -35,3 +35,11 @@ Connect the existing ds-assistant Worker to main at the repository root with Nod
 Configure OWNER_EMAIL as a Worker secret with the exact Google email allowed to use DS. Set FIREBASE_WEB_KEY to the public apiKey from Firebase project ds-assistant-e0cda, Web app SDK configuration. This value is delivered to browsers. Restrict it to Firebase authentication APIs and the DS web origin as appropriate. Never use an AI key or service-account credential for this setting. Enable Google login and authorize ds-assistant.mytripraja.workers.dev in Firebase. Keep GEMINI_API_KEY and GROQ_API_KEY as server secrets. Optional model overrides are GEMINI_MODEL and GROQ_MODEL.
 
 Open Devices, sign in with Google, unlock again and enable sync. The token expires after about an hour. Sign out under Devices before leaving a shared browser. The SQLite Durable Object stores encrypted snapshots per Firebase UID. It starts empty. Back up and transfer existing records manually from the previous site before enabling sync. No D1 binding is required. Test a dummy note across devices before relying on sync.
+
+## Voice and memory on the web
+
+In Chat use Speak now for one command, or Enable Hey DS for one local English wake session. Say “Hey DS, my day” or pause after the greeting and speak within eight seconds. Wake listening stops on the first request, cancellation, navigation, hiding, locking or after four minutes. Tamil dictation depends on the selected local speech pack. No cloud speech service is enabled.
+
+Try “Remember my car number is TN 01 AB 1234”, “What is my car number?”, “Remember my usual lunch is rice”, “Temporary note collect keys”, or “Remind me in twenty minutes to eat”. Vehicle and Planner retain saved details. Temporary notes expire after 24 hours and stay local. Never store credentials in memory. Cloud chat requires message approval. Generated responses cannot execute actions.
+
+Browser reminders in Chat require permission. They run while DS is open and unlocked and may be delayed by browser throttling. Use Calendar for alerts outside DS.
