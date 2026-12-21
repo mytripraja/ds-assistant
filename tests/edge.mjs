@@ -42,3 +42,7 @@ for(const [status,reason,expected] of [[400,'API_KEY_INVALID',/rejected the key/
   return Response.json({error:{details:[{reason}],message:'private-content'}},{status})
  }),e=>expected.test(e.message)&&!e.message.includes('private-content'))
 }
+await assert.rejects(ask('Groq','test',{GROQ_API_KEY:'fake'},async(url,options)=>{
+ assert.equal(options.redirect,'manual')
+ return Response.redirect('https://example.org',307)
+}),/redirected/)

@@ -36,8 +36,9 @@ export async function ask(provider,message,env,send=fetch){
  const system='You are DS. Answer briefly in the requested language including Tamil or Tanglish. You cannot access accounts or take actions. Never claim that you did.'
  const url=gem?'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(env.GEMINI_MODEL||'gemini-3.5-flash-lite')+':generateContent':'https://api.groq.com/openai/v1/chat/completions'
  const data=gem?{systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:message}]}],generationConfig:{maxOutputTokens:1200}}:{model:env.GROQ_MODEL||'llama-3.3-70b-versatile',messages:[{role:'system',content:system},{role:'user',content:message}],max_tokens:600}
- const r=await send(url,{method:'POST',redirect:'error',headers:{'content-type':'application/json',...(gem?{'x-goog-api-key':key}:{Authorization:'Bearer '+key})},body:JSON.stringify(data)})
+ const r=await send(url,{method:'POST',redirect:'manual',headers:{'content-type':'application/json',...(gem?{'x-goog-api-key':key}:{Authorization:'Bearer '+key})},body:JSON.stringify(data)})
  if(!r.ok){
+  if(r.status>=300&&r.status<400)throw new ChatError(502,provider+' redirected the request. DS stopped to protect your API key.')
   const detail=(await r.json().catch(()=>null))?.error
   const reason=detail?.details?.find?.(x=>x.reason)?.reason||detail?.code
   if(r.status===429)throw new ChatError(429,provider+' rate limit or quota reached. Check usage or wait before retrying.')
