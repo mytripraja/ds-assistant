@@ -195,8 +195,9 @@ async function suggestReply(note,field,button){
 function desktopInbox(){
  const links=[['WhatsApp Web','web.whatsapp.com'],['Gmail','mail.google.com'],['Zoho Mail','mail.zoho.com'],['Titan Mail','app.titan.email']]
  const work=group('Request').filter(x=>!x.done)
- return '<section class="card inboxCapture"><h2>Bring in a message</h2><p>Open your inbox in another tab and paste the part you need. DS cannot read other tabs or automatically receive Android notifications here.</p>'+
- '<div class=row>'+links.map(([label,host])=>'<a target="_blank" rel="noopener noreferrer" href="https://'+host+'/">'+label+' ↗</a>').join('')+'</div>'+
+ return '<section class="card"><h2>Connected tabs</h2><div id=dsLink><a href="/DS-Inbox-Link.zip" download>Download DS Inbox Link for Edge or Chrome</a><p>Extract the ZIP. In edge://extensions or chrome://extensions enable Developer mode, then Load unpacked and choose the extracted folder. Reload DS.</p></div><p>Open a source below. On that tab choose Extensions → DS Inbox Link → Connect. Keep the tab open. Select a preview here to prepare a task, bill or reply. Check the sender and full message first.</p>'+
+ '<div class=row>'+links.map(([label,host])=>'<a target="_blank" rel="noopener noreferrer" href="https://'+host+'/">Open '+label+' ↗</a>').join('')+'</div><small>Visible previews only. Refreshes while Inbox is open. Switching accounts in a connected tab changes its previews. Reload that tab to disconnect.</small></section>'+
+ '<section class="card inboxCapture"><h2>Review a message</h2><p>Choose a preview above or paste text. Remove sensitive information before saving.</p>'+
  '<div class=inboxFields><label>Source<select id=inChannel><option>WhatsApp</option><option>Email</option></select></label><label>Sender or conversation<input id=inSender maxlength=180 placeholder="Name, phone or email"></label></div>'+
  '<label>Message<textarea id=inBody rows=4 maxlength=2000 placeholder="Paste a message here. Leave out passwords, OTPs and banking details."></textarea></label>'+
  '<div class=inboxFields><label>Due date<input id=inDate type=date value="'+day+'"></label><label>Company for billing<select id=inCompany><option value="">Choose company</option>'+opts(companies)+'</select></label></div>'+
