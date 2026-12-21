@@ -169,7 +169,7 @@ function calendarPack(entries){
   const stamp=x.date.replaceAll('-','')+'T'+(domain?'0900':x.time.replace(':',''))+'00'
   const title=(domain?'Renew ':'')+x.title.replace(/[\r\n,;\\]/g,' ')
   lines.push('BEGIN:VEVENT','UID:'+x.id+'@ds.local','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z','DTSTART:'+stamp,'DURATION:PT15M','SUMMARY:'+title)
-  if(!domain)lines.push(x.cycle==='Daily'?'RRULE:FREQ=DAILY':'RRULE:FREQ=WEEKLY')
+  if(['Daily','Weekly','Monthly'].includes(x.cycle))lines.push('RRULE:FREQ='+x.cycle.toUpperCase())
   for(const days of alarms)lines.push('BEGIN:VALARM','TRIGGER:'+(days?'-P'+days+'D':'PT0M'),'ACTION:DISPLAY','DESCRIPTION:DS reminder','END:VALARM')
   lines.push('END:VEVENT')
  }
@@ -191,7 +191,7 @@ function domains(){
  button('Export all renewal alerts',"calendarPack(group('Domain'))")+'<p>Import into Calendar and verify alerts. After renewal, change the expiry here and replace the imported event.</p>'+all.map(domainRow).join('')
 }
 function routines(){
- return '<p>Start with breakfast 8 am, lunch 1 pm, dinner 8 pm and Sunday laundry at 10 am. Times are editable.</p>'+button('Add meals and laundry',"presets('Routine')")+
+ return reminderPanel()+'<p>Start with breakfast 8 am, lunch 1 pm, dinner 8 pm and Sunday laundry at 10 am. Times are editable.</p>'+button('Add meals and laundry',"presets('Routine')")+
  formBox('Routine',field('title','Routine')+due('First day')+field('time','Time','time')+'<select name=cycle>'+opts(['Daily','Weekly'])+'</select>','Add routine')+
  button('Export all routines',"calendarPack(group('Routine'))")+'<p>Import the file into your calendar for alerts while DS is closed. Mark each routine done on Today.</p>'+
  group('Routine').map(x=>item(x,x.cycle+' from '+x.date+' · '+x.time,act('Edit time','revise',x))).join('')

@@ -111,6 +111,7 @@ if(typeof Phone!=='undefined')window.permissionStatus=()=>{
  if(!locked)syncMeals()
 }
 function syncMeals(){
+ if(typeof Phone!=='undefined'&&Phone.reminderPlan&&!locked)phoneSchedule()
  if(typeof Phone==='undefined'||!Phone.mealSchedule||locked)return
  const list=['Breakfast','Lunch','Dinner'].map(name=>{
   if(localStorage.mealAlerts!=='on')return null
@@ -130,7 +131,7 @@ function enableMeals(){
  if(!Phone.notifications())Phone.permissionsNow()
  else alert('Meal alerts enabled. Adjust times in Routines.')
 }
-function pauseMeals(){localStorage.mealAlerts='off';syncMeals();alert('Meal alerts paused.')}
+function pauseMeals(){localStorage.mealAlerts='off';syncMeals();alert(localStorage.workAlerts==='yes'?'Work reminders still cover scheduled routines. Pause those in Routines to silence all.':'Meal alerts paused.')}
 function routeSpeech(s){
  const answer=personalAction(s)
  if(!answer)return false
@@ -246,9 +247,7 @@ async function toggleAlerts(){
  localStorage.dsAlerts='yes';render();testReminder()
 }
 function dueAlerts(date,time){
- return data.filter(x=>x.time&&x.time.slice(0,5)===time&&!x.done&&
-  (x.kind==='Routine'?forToday(x,date)&&x.completed!==date:
-   ['Task','Bill','Loan','Event','Insurance','Important','Recurring','Rent','Domain'].includes(x.kind)&&x.date===date))
+ return reminderPlan(date).filter(x=>occurs(x,date)&&x.time===time)
 }
 let alertBusy=false
 async function checkAlerts(){
@@ -256,10 +255,10 @@ async function checkAlerts(){
  const now=new Date(),time=now.toTimeString().slice(0,5),stamp=day+'T'+time
  if(localStorage.dsLastAlert===stamp)return
  const n=dueAlerts(day,time).length
- if(!n&&time!=='08:00'&&time!=='21:00')return
+ if(!n)return
  alertBusy=true
  try{
-  if(await notifyDesk(time==='21:00'?'Your evening review is ready. Open DS for reports and reminders.':n?'You have a reminder due. Open DS to review.':'Your morning briefing is ready. Open Chat and tap My day.','ds-'+stamp))localStorage.dsLastAlert=stamp
+  if(await notifyDesk(time==='21:00'?'Your evening review is ready. Open DS for reports and reminders.':time==='08:00'?'Your morning briefing is ready. Open DS.':'Reminder due. Open Routines for details.','ds-'+stamp))localStorage.dsLastAlert=stamp
  }catch{}finally{alertBusy=false}
 }
 
@@ -269,6 +268,8 @@ function spokenNumber(value){
  return /^\+?\d{7,15}$/.test(digits)?digits:value
 }
 function deskCommand(s){
+ if(/^(?:my reminders|today.s reminders|reminders today|show my reminders|இன்றைய நினைவூட்டல்கள்)[.?!]?$/i.test(s))return reminderPlan().filter(x=>occurs(x,day)).sort((a,b)=>a.time.localeCompare(b.time)).map(x=>x.time+' · '+x.title).join('\n')
+
  if(/^(?:rent report|rental report|rent status|show rent payments|rent evlo vandhuchu)$/i.test(s)){
   const x=group('RentExport')[0]
   return x?'Imported '+x.date+' · '+rentReport(JSON.parse(x.body)):'Open Rent to import your Rental Manager CSV.'
@@ -344,4 +345,69 @@ function moneyCommand(s){
 }
 function reviewCard(){
  return '<section class=card><h2>Evening review</h2><p style="white-space:pre-line">'+esc(dailyReview())+'</p><p>Bank entries may overlap with expenses. Only saved records are counted.</p><details><summary>Payments and renewals · Next 7 days</summary><p style="white-space:pre-line">'+esc(upcomingReview())+'</p></details><p>Ask DS for “daily report”, “loan status”, “upcoming payments” or “GST status”.</p>'+button('9 pm calendar reminder',"calendar('Open DS for evening review',day,'RRULE:FREQ=DAILY','21:00')")+'</section>'
+}
+
+function reminderPlan(today=day,phone=false){
+ const entries=[]
+ const put=(id,title,date,time,cycle='Once',kind='Reminder')=>{
+  if(!/^\d{4}-\d\d-\d\d$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return
+  entries.push({id,title,date,time,cycle,kind})
+ }
+ put('morning','Morning briefing',today,'08:00','Daily')
+ put('evening','Evening expense review',today,'21:00','Daily')
+ for(const [id,title,d,index] of [['auditor','Prepare last month’s invoices for Dad’s auditor','05',0],['gst','Check Uncle’s GST records and filing deadline','05',1],['auditor-last','Verify delivery to Dad’s auditor before the 10th','09',0]]){
+  const first=today.slice(0,7)+'-'+d
+  const checked=data.some(x=>x.key===today.slice(0,7)+index)
+  put(id,title,checked?nextDate(first,1):first,'09:00','Monthly')
+ }
+ for(const x of data){
+  if(x.done||!x.date)continue
+  if(x.kind==='Routine'){
+   if(phone&&localStorage.mealAlerts==='on'&&x.cycle==='Daily'&&/^(breakfast|lunch|dinner)$/i.test(x.title))continue
+   const first=x.completed===today&&forToday(x,today)?offsetDate(today,x.cycle==='Daily'?1:7):x.date
+   put(x.id,x.title,first,x.time,x.cycle,'Routine')
+   continue
+  }
+  const renewal=x.kind==='Domain'||x.kind==='Insurance'||(x.kind==='Recurring'&&x.category==='Insurance')
+  const bill=['Bill','Loan','Recurring','Rent'].includes(x.kind)
+  if(!renewal&&!bill&&!['Request','Task','Event','Important'].includes(x.kind))continue
+  const days=renewal?[30,7,1,0]:bill?[7,1,0]:[0]
+  for(const n of days){
+   if(n&&offsetDate(x.date,-n)<today)continue
+   put(x.id+'-'+n,(n?'Due in '+n+' day'+(n===1?'':'s')+' · ':'')+x.title,offsetDate(x.date,-n),n?'09:00':x.time||'09:00')
+  }
+ }
+ return entries
+}
+function occurs(x,date){
+ if(date<x.date)return false
+ return x.cycle==='Daily'||(x.cycle==='Weekly'&&forToday(x,date))||(x.cycle==='Monthly'&&date.slice(-2)===x.date.slice(-2))||date===x.date
+}
+function phoneSchedule(){
+ const on=localStorage.workAlerts==='yes'
+ const codes={Daily:'D',Weekly:'W',Monthly:'M',Once:'O'}
+ const times=on?[...new Set(reminderPlan(day,true).filter(x=>x.cycle!=='Once'||x.date>=day).map(x=>x.date+'T'+x.time+codes[x.cycle]))]:[]
+ const next=Number(Phone.reminderPlan(JSON.stringify(times)))
+ const el=$('#phoneNext')
+ if(el)el.textContent=next<0?'Schedule failed. Try again.':!on?'Work reminders off':!Phone.remindersAllowed()?'Notifications blocked. Allow notifications in Android settings.':next?'Next scheduled alert · '+new Date(next).toLocaleString():'No upcoming alert.'
+}
+function togglePhoneSchedule(){
+ if(localStorage.workAlerts==='yes')localStorage.workAlerts='no'
+ else{
+  localStorage.workAlerts='yes'
+  if(!Phone.remindersAllowed())Phone.askReminders()
+ }
+ render();phoneSchedule()
+}
+function reminderPanel(){
+ const native=typeof Phone!=='undefined'&&Phone.reminderPlan
+ const rows=reminderPlan()
+ const dates=Array.from({length:8},(_,i)=>offsetDate(day,i))
+ const controls=native?'<p id=phoneNext role=status></p>'+button(localStorage.workAlerts==='yes'?'Pause work reminders':'Enable work reminders','togglePhoneSchedule()')+button('Test notification','Phone.remindersAllowed()?Phone.reminderTest():Phone.askReminders()')+'<p>Android stores schedule times outside the vault. Alerts are private and can be delayed. Existing meal alerts have a separate switch.</p>':reminderSettings()
+ return '<section class=card><h2>Reminder schedule</h2>'+controls+'<p>Briefing at 8 am and spending review at 9 pm. Auditor reviews on the 5th and 9th. GST review on the 5th. Bills and EMIs get 7-day and 1-day warnings. Insurance and domains also get a 30-day warning. Untimed items default to 9 am.</p>'+
+ button('Export upcoming reminders','exportReminders()')+'<p>Import into your calendar for alerts when the browser is closed. Replace old imports after changes.</p>'+
+ dates.map(d=>'<details '+(d===day?'open':'')+'><summary>'+(d===day?'Today':d)+'</summary>'+rows.filter(x=>occurs(x,d)).sort((a,b)=>a.time.localeCompare(b.time)).map(x=>'<p>'+x.time+' · '+esc(x.title)+'</p>').join('')+'</details>').join('')+'</section>'
+}
+function exportReminders(){
+ calendarPack(reminderPlan().filter(x=>x.cycle!=='Once'||x.date>=day))
 }

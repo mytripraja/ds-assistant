@@ -29,3 +29,11 @@ Choose the company first. The invoice view opens on the previous month. Use one 
 Ask “Price of rice for Uncle” or “GST summary for Dad last month”. Totals are for recorded sales invoices only. Verify against original records. This does not calculate tax payable or file a return.
 
 On Android choose Select PDF to share, check the filename and preview the invoice. Approve sharing and check the recipient in your chosen app. On desktop attach the PDF manually if the browser lacks file sharing. Confirm sent only after verifying delivery. Exported CSV files are unencrypted.
+
+## Reminders in 1.6
+
+Open Routines. On Android, choose Enable work reminders and allow notifications, then Test notification. The next scheduled time appears there. The generic notification conceals private details. Android stores only schedule times and recurrence outside the vault. The receiver reschedules after reboot. Force-stopping DS, notification permissions and battery restrictions may delay or prevent alerts. Existing meal-only alerts have a separate switch. To avoid duplicate notifications, choose one reminder method for each schedule.
+
+On desktop, enable Browser reminders and keep DS open and unlocked. Alternatively export the schedule from Routines and import the ICS file in a calendar that supports notifications. Calendar files contain event titles and dates. Replace imported entries after editing the schedule.
+
+Add meals and laundry in Routines. Adjust individual times before exporting. Enter due dates in Tasks, Payments, Rent or Domains. Next installments follow changes recorded in DS. Confirm your GST filing deadlines separately. The 5th is a review prompt.

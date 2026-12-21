@@ -140,6 +140,14 @@ public class Main extends Activity implements RecognitionListener {
   }
  }
  class Bridge {
+  @JavascriptInterface public long reminderPlan(String raw){return Reminders.update(Main.this,raw);}
+  @JavascriptInterface public boolean remindersAllowed(){return Reminders.enabled(Main.this);}
+  @JavascriptInterface public void reminderTest(){runOnUiThread(()->Reminders.show(Main.this));}
+  @JavascriptInterface public void askReminders(){runOnUiThread(()->{
+   if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},9);
+   else launch(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,getPackageName()));
+  });}
   @JavascriptInterface public void chooseInvoice(){runOnUiThread(()->{
    try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE),5);}
    catch(Exception e){toast("PDF picker unavailable");}
