@@ -3,11 +3,17 @@ from playwright.sync_api import sync_playwright
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 import threading,subprocess,tempfile
+counts={}
 class Handler(SimpleHTTPRequestHandler):
  def translate_path(self,path):
   if path.startswith('/voice-v1/'):return super().translate_path(path.replace('/voice-v1/','/speech-assets/'))
   return super().translate_path('/dist'+path)
  def do_GET(self):
+  name=self.path.split('?')[0]
+  counts[name]=counts.get(name,0)+1
+  if name.endswith('/decoder-aa') and counts[name]<=3:
+   self.send_error(503)
+   return
   if self.path=='/cloud.js':
    body=Path('dist/cloud.js').read_text().replace("const edgeHost=[","const edgeHost=true||[").encode()
    self.send_response(200);self.send_header('Content-type','text/javascript');self.end_headers();self.wfile.write(body)
@@ -35,9 +41,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as p:
  wait('!!navigator.serviceWorker.controller')
  unlock()
  t.get_by_text('Enable Whisper',exact=False).click()
+ wait("document.querySelector('#speechSetup')?.innerText==='Resume setup'")
+ print(t.locator('#whisperStatus').inner_text(),flush=True)
+ assert '10 verified files kept' in t.locator('#whisperStatus').inner_text()
+ assert counts['/voice-v1/model/onnx/decoder-aa']==3
+ t.get_by_text('Resume setup',exact=True).click()
  wait("localStorage.dsWhisper==='v1'||document.querySelector('#whisperStatus')?.textContent.includes('failed')")
  print(t.locator('#whisperStatus').inner_text(),flush=True)
  assert t.evaluate("localStorage.dsWhisper==='v1'")
+ assert counts['/voice-v1/model/onnx/encoder_model_quantized.onnx']==1
  t.context.set_offline(True)
  t.reload()
  unlock()

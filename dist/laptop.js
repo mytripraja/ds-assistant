@@ -336,6 +336,7 @@ function reviewDictation(field,local=false){
 }
 async function offlineChat(){
  stopAudio()
+ if(installingSpeech)return
  if(whisperEnabled())return whisperDictate()
  const field=$('#chatInput')
  const R=window.SpeechRecognition||window.webkitSpeechRecognition
@@ -419,8 +420,8 @@ function whisperPanel(){
  if(!edgeHost||typeof Phone!=='undefined')return ''
  const enabled=whisperEnabled()
  return '<section class="card"><strong>Whisper Base · Offline dictation</strong><p>English and Tamil on this device. For mixed speech try Auto. Tap Speak offline or say “Hey DS”, pause for the tone, then speak. The draft stays editable.</p><div class=row>'+
- (enabled?'<select aria-label="Offline dictation language" onchange="localStorage.dsVoiceLang=this.value">'+[['en','English'],['ta','தமிழ்'],['auto','Auto · mixed']].map(([v,t])=>'<option value="'+v+'" '+((localStorage.dsVoiceLang||'en')===v?'selected':'')+'>'+t+'</option>').join('')+'</select>'+button('Speak offline','offlineChat()')+button('Use basic speech','setWhisper(false)'):button('Enable Whisper · ~100 MB','setWhisper(true)'))+
- button('Choose microphone','chooseMic()')+'<span id=micChoice></span></div><p role=status id=whisperStatus>'+(enabled?'Whisper selected. Wait for “Speak now” before starting.':'Optional download from this site. Audio stays on your device.')+'</p></section>'
+ (enabled?'<select aria-label="Offline dictation language" onchange="localStorage.dsVoiceLang=this.value">'+[['en','English'],['ta','தமிழ்'],['auto','Auto · mixed']].map(([v,t])=>'<option value="'+v+'" '+((localStorage.dsVoiceLang||'en')===v?'selected':'')+'>'+t+'</option>').join('')+'</select>'+button('Speak offline','offlineChat()')+button('Use basic speech','setWhisper(false)'):'<button type=button id=speechSetup onclick="setWhisper(true)">'+(installingSpeech?'Pause download':setupMessage?'Resume setup':'Enable Whisper · ~100 MB')+'</button>')+
+ button('Choose microphone','chooseMic()')+'<span id=micChoice></span></div><progress id=speechProgress aria-label="Whisper setup" max=100 value="'+setupPercent+'" style="width:100%;height:18px;accent-color:#5144cc" '+(enabled||!setupMessage?'hidden':'')+'></progress><p role=status id=whisperStatus>'+(enabled?'Whisper selected. Wait for “Speak now” before starting.':setupMessage||'Optional download from this site. Audio stays on your device.')+'</p></section>'
 }
 function voiceStatus(message){
  const bar=$('#whisperStatus')
@@ -445,40 +446,114 @@ function runWhisper(audio){
   w.postMessage({audio,lang:localStorage.dsVoiceLang||'en'},audio?[audio.buffer]:[])
  })
 }
+const whisperMeta=[[1355, "de8b6e1f4a643b925cdef0ac72b5e1d6b44ae294a6317b928421cc9283e70895"], [876754, "13746ae88695b62e431fc5ebe3beb10a080d2081406047670639ce8c10a9ba25"], [44484, "08fb86ec433c78bfb032c5d84a68b8e8e5a8d81268fa39e24314179a5767a5b9"], [21596019, "c46655e8a94afc45338d4cb2b840475f88e5012d524509916e505079c00bfa39"], [2243, "f4d0608f7d918166da7edb3e188de5ef1bfe70d9802e785d271fd88111e9cf4b"], [3832, "61070cf8de25b1e9256e8e102ded49d8d24a8369ed36ef84fdf21549e68125a0"], [2480466, "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566"], [282682, "2e036e4dbacfdeb7242c7d4ec4149f4a16e86026048f94d1637e3a8ee9c6a573"], [339, "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"], [23201314, "5862993336bf33acd23736071aae2b32261d3b1b2f37780194460d4ef974dd46"], [18874368, "eeaa34002b42ad63897998e428bbed4e3ae3b7a19f8843c29e393faba02c4493"], [18874368, "891369bef8b0ae333a803e499da318d8ce0f443e093343221e07339ac2f1f056"], [15944579, "fe6fe524506f8e1fffabf358fb715ed653e47fa3d1b2959ac6088f50471ffce3"]]
+let setupController,setupMessage='',setupPercent=0
+const whisperSize=whisperMeta.reduce((sum,[size])=>sum+size,0)
+function setupState(message,percent=setupPercent){
+ setupMessage=message
+ setupPercent=percent
+ const bar=$('#speechProgress'),action=$('#speechSetup')
+ if(bar){bar.hidden=false;bar.value=percent}
+ if(action)action.textContent=installingSpeech?'Pause download':'Resume setup'
+ voiceStatus(message)
+}
+function setupProgress(index,complete,loaded,attempt){
+ const mb=n=>(n/1000000).toFixed(1)
+ const percent=Math.floor((complete+loaded)*100/whisperSize)
+ setupState((attempt>1?'Retry '+(attempt-1)+' · ':'')+percent+'% · '+mb(complete+loaded)+' / '+mb(whisperSize)+' MB · File '+(index+1)+' of '+whisperFiles.length,percent)
+}
+async function validSpeechFile(bytes,index){
+ const [size,hash]=whisperMeta[index]
+ if(bytes.byteLength!==size)return false
+ const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
+ return Array.from(digest,n=>n.toString(16).padStart(2,'0')).join('')===hash
+}
+async function downloadSpeechFile(cache,index,complete,signal){
+ const path='/voice-v1/'+whisperFiles[index]
+ const saved=await cache.match(path)
+ if(saved){
+  if(await validSpeechFile(await saved.arrayBuffer(),index))return
+  await cache.delete(path)
+ }
+ for(let attempt=1;attempt<=3;attempt++){
+  signal.throwIfAborted()
+  const controller=new AbortController()
+  const pause=()=>controller.abort()
+  signal.addEventListener('abort',pause,{once:true})
+  let timer
+  function watch(){clearTimeout(timer);timer=setTimeout(pause,30000)}
+  try{
+   watch()
+   setupProgress(index,complete,0,attempt)
+   const response=await fetch(path+(attempt===1?'':'?retry='+Date.now()),{credentials:'omit',redirect:'error',signal:controller.signal,cache:'no-store'})
+   if(!response.ok||!response.body||response.headers.get('content-type')?.includes('text/html'))throw Error('Server response '+response.status)
+   const reader=response.body.getReader(),bytes=new Uint8Array(whisperMeta[index][0])
+   let loaded=0,last=0
+   while(true){
+    const {done,value}=await reader.read()
+    if(done)break
+    watch()
+    if(loaded+value.length>bytes.length)throw Error('Unexpected file size')
+    bytes.set(value,loaded);loaded+=value.length
+    if(Date.now()-last>100){setupProgress(index,complete,loaded,attempt);last=Date.now()}
+   }
+   clearTimeout(timer)
+   if(!await validSpeechFile(bytes,index))throw Error('Incomplete or changed file')
+   signal.throwIfAborted()
+   const type=path.endsWith('.js')||path.endsWith('.mjs')?'application/javascript':path.endsWith('.wasm')?'application/wasm':path.endsWith('.json')?'application/json':'application/octet-stream'
+   await cache.put(path,new Response(bytes,{headers:{'Content-Type':type,'Content-Length':String(loaded)}}))
+   return
+  }catch(error){
+   controller.abort()
+   if(signal.aborted||error.name==='QuotaExceededError'||attempt===3)throw error
+   setupState('File '+(index+1)+' interrupted. Retrying automatically…')
+   await new Promise(resolve=>setTimeout(resolve,attempt*1000))
+  }finally{clearTimeout(timer);signal.removeEventListener('abort',pause)}
+ }
+}
 async function setWhisper(enable){
- if(locked||installingSpeech)return
+ if(locked)return
+ if(installingSpeech){setupController?.abort();return}
  stopAudio();dropRecognizer()
  localStorage.removeItem('dsWhisper')
- const field=$('#chatInput')
  function redraw(){
-  if(!locked&&field.isConnected){
+  const field=$('#chatInput')
+  if(!locked&&page==='Chat'&&field){
    const text=field.value
    render();$('#chatInput').value=text
   }
  }
- if(!enable){redraw();return}
+ if(!enable){setupMessage='';redraw();return}
  if(!navigator.serviceWorker?.controller||!window.caches)return voiceStatus('Reload DS once to finish setting up offline storage, then try again.')
  installingSpeech=true
+ setupController=new AbortController()
+ const signal=setupController.signal
+ let complete=0,index=0
+ setupState('Checking saved files…',0)
  try{
   const cache=await caches.open('whisper-base-v1')
-  for(const [i,name] of whisperFiles.entries()){
-   if(locked||!field.isConnected)return
-   voiceStatus('Preparing offline speech · '+(i+1)+' of '+whisperFiles.length+' files')
-   const path='/voice-v1/'+name
-   if(await cache.match(path))continue
-   const res=await fetch(path,{credentials:'omit',redirect:'error'})
-   if(!res.ok||res.headers.get('content-type')?.includes('text/html'))throw Error()
-   await cache.put(path,res)
+  for(;index<whisperFiles.length;index++){
+   signal.throwIfAborted()
+   await downloadSpeechFile(cache,index,complete,signal)
+   complete+=whisperMeta[index][0]
+   setupProgress(index,complete,0,1)
   }
-  voiceStatus('Loading multilingual speech model…')
-  if(!(await runWhisper()).ready||locked)return
+  signal.throwIfAborted()
+  setupState('100% downloaded · Starting Whisper. This can take up to 90 seconds.',100)
+  const btn=$('#speechSetup')
+  if(btn){btn.disabled=true;btn.textContent='Starting Whisper…'}
+  if(!(await runWhisper()).ready)throw Error()
   localStorage.dsWhisper='v1'
+  setupMessage=''
   redraw()
- }catch{
+ }catch(error){
   dropRecognizer()
-  await caches.delete('whisper-base-v1').catch(()=>{})
-  voiceStatus('Setup failed. Check free storage and your connection, then retry in Edge or Chrome. Basic speech is available.')
- }finally{installingSpeech=false}
+  installingSpeech=false
+  const btn=$('#speechSetup')
+  if(btn)btn.disabled=false
+  const reason=signal.aborted?'Paused.':error.name==='QuotaExceededError'?'Storage full. Free some disk space.':index===whisperFiles.length?'Model could not start. Close other tabs and retry.':'File '+(index+1)+' could not download. Check your connection.'
+  setupState(reason+' '+index+' verified files kept. Select Resume setup.',Math.floor(100*complete/whisperSize))
+ }finally{installingSpeech=false;setupController=null}
 }
 async function whisperDictate(wakeMic){
  const field=$('#chatInput')
