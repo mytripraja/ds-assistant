@@ -555,10 +555,11 @@ async function setWhisper(enable){
   setupState(reason+' '+index+' verified files kept. Select Resume setup.',Math.floor(100*complete/whisperSize))
  }finally{installingSpeech=false;setupController=null}
 }
-async function whisperDictate(wakeMic){
+async function whisperDictate(wakeMic,conversation=null){
  const field=$('#chatInput')
  if(locked||document.hidden||!field||installingSpeech)return
  const mic=wakeMic||{abort(){this.stream?.getTracks().forEach(t=>t.stop());this.node?.disconnect();this.source?.disconnect();this.ctx?.close();showMic('')}}
+ mic.conversation=conversation
  const close=mic.abort.bind(mic)
  let timer,finished=false,processing=false
  mic.clip=true
@@ -576,7 +577,7 @@ async function whisperDictate(wakeMic){
   if(finished||!active())return
   finished=true
   release()
-  if(voiced<1600||!peak){voiceStatus('No clear speech. Check the microphone input and try again.');return}
+  if(voiced<1600||!peak){if(conversation)return pauseTalk(conversation,'No clear sound. Check your microphone and resume.');voiceStatus('No clear speech. Check the microphone input and try again.');return}
   const gain=Math.min(8,0.9/peak)
   const input=samples.slice(0,Math.min(used,lastVoice+8000))
   for(let i=0;i<input.length;i++)input[i]*=gain
@@ -587,12 +588,17 @@ async function whisperDictate(wakeMic){
    const result=await runWhisper(input)
    if(!active())return
    const text=result.text?.trim()
+   if(conversation){
+    listener=null;showMic('')
+    if(!text||/^\[.*\]$|^\(.*\)$/.test(text))return pauseTalk(conversation,'No clear speech. Resume when ready.')
+    return handleTurn(conversation,text)
+   }
    if(!text||/^\[.*\]$|^\(.*\)$|^(?:cancel|stop listening)[.!]?$/i.test(text)){voiceStatus('No draft added. Try again.');return}
    const prior=field.value.trim()
    field.value=[prior,text].filter(Boolean).join(' ')
    resetIdle();reviewDictation(field,!prior)
    voiceStatus('Transcript ready. Check names and amounts before sending.')
-  }catch{if(active())voiceStatus('Could not transcribe locally. Switch to basic speech or reinstall Whisper.')}
+  }catch{if(conversation)pauseTalk(conversation,'Transcription failed. Resume or type below.');else if(active())voiceStatus('Could not transcribe locally. Switch to basic speech or reinstall Whisper.')}
   finally{processing=false;if(listener===mic){listener=null;showMic('')}}
  }
  try{
@@ -629,10 +635,10 @@ async function whisperDictate(wakeMic){
    meter.value=Math.min(1,level*18)
    if(level>0.006){voiced+=frame.length;lastVoice=used}
    state.textContent=Math.floor(used/16000)+' / 25 s · '+(voiced?'Listening':'Waiting for sound')
-   if(used>=samples.length||(voiced>=3200&&used-lastVoice>=28800))finish()
+   if((conversation&&!voiced&&used>160000)||used>=samples.length||(voiced>=3200&&used-lastVoice>=28800))finish()
   }
   timer=setTimeout(finish,26000)
- }catch{mic.abort();voiceStatus('Microphone unavailable. Check site permission and your selected input.') }
+ }catch{mic.abort();if(conversation)pauseTalk(conversation,'Check microphone access.');voiceStatus('Microphone unavailable. Check site permission and your selected input.') }
 }
 
 function preferredMic(){

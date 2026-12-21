@@ -84,7 +84,7 @@ function extractContacts(){
 
 let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=brainInfo()
 function chatPage(){
- return voiceDeck()+whisperPanel()+'<details class="card"><summary>Messages, calls, notes and rent</summary><p>Try “WhatsApp to 9876543210 saying I will call later”, “email to name@example.com saying Please send the bill”, “call” followed by a number, “notepad buy milk”, “alarm at 7 am”, “schedule meeting tomorrow at 5 pm” or “rent report”.</p><div class=row>'+['Drafts','Accounts','Planner','Inbox','Rent'].map(p=>button(p,"go('"+p+"')")).join('')+'</div></details>'+phrasePanel()+recordingControls()+cloudSwitch()+reminderSettings()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
+ return talkPanel()+voiceDeck()+whisperPanel()+'<details class="card"><summary>Messages, calls, notes and rent</summary><p>Try “WhatsApp to 9876543210 saying I will call later”, “email to name@example.com saying Please send the bill”, “call” followed by a number, “notepad buy milk”, “alarm at 7 am”, “schedule meeting tomorrow at 5 pm” or “rent report”.</p><div class=row>'+['Drafts','Accounts','Planner','Inbox','Rent'].map(p=>button(p,"go('"+p+"')")).join('')+'</div></details>'+phrasePanel()+recordingControls()+cloudSwitch()+reminderSettings()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
  (cloudAI?'<p>Only the message you approve goes to the selected provider. Your vault stays private.</p><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a>':modelControls())+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
  '<div class=card><p role=status id=voiceReview></p><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak offline','offlineChat()')+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+mobileControls()
 }
@@ -140,7 +140,7 @@ function chatPrompt(history){
 }
 async function askBrain(spoken=false){
  if(locked||chatBusy)return
- 
+ endTalk()
  spoken=spoken||$('#chatInput').dataset?.spoken==='yes'
  const s=$('#chatInput').value.trim()
  if(!s)return
@@ -234,4 +234,241 @@ function captureMessage(kind){
  if(kind==='Request')company=firm
  add(task)
  go(kind==='Request'?'Billing':'Tasks')
+}
+
+// A foreground conversation owns the microphone only while waiting for a turn.
+let talk=null
+function priorities(){
+ const upcoming=offsetDate(day,7)
+ const entries=data.filter(x=>x.date&&!x.done&&x.date<=upcoming&&['Task','Bill','Recurring','Request','Domain','Insurance','Loan','Important','Rent','Event'].includes(x.kind))
+ const routes={Request:'Billing',Domain:'Domains',Loan:'Payments',Recurring:'Payments',Rent:'Rent',Event:'Planner'}
+ const list=entries.map(x=>({date:x.date,time:x.time||'09:00',title:x.title,route:routes[x.kind]||'Tasks'}))
+ for(const x of reminderPlan().filter(x=>['auditor','gst','auditor-last'].includes(x.id)&&x.date<=upcoming)){
+  if(x.id==='auditor'&&day>=month+'-09')continue
+  list.push({...x,route:'Billing'})
+ }
+ return list.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))
+}
+function priorityPanel(){
+ const list=priorities()
+ return '<section class="card focusDesk"><h2>What needs attention</h2><p>'+list.filter(x=>x.date<day).length+' overdue · '+list.filter(x=>x.date===day).length+' today · '+list.filter(x=>x.date>day).length+' in the next 7 days</p>'+
+ list.slice(0,4).map(x=>'<div class=row><div><b>'+esc(x.title)+'</b><br><small>'+esc((x.date<day?'Overdue · ':'')+x.date+' · '+x.time)+'</small></div>'+button(x.route,"go('"+x.route+"')")+'</div>').join('')+
+ button('Talk to DS',"go('Chat');startTalk()")+button('All reminders',"go('Routines')")+'</section>'
+}
+function talkPanel(){
+ return '<section class="card conversation"><div class=row><b>Talk to DS</b><div id=talkActions>'+button('Start conversation','startTalk()')+'</div></div>'+
+ '<p id=talkStatus role=status>Ask “What’s next?” or “Draft an email”. With offline Whisper, DS listens again after answering. Replies may include private details aloud. Say “stop” to end.</p>'+
+ '<div id=talkBody hidden><div id=talkLog></div><div id=talkReview></div><form id=talkForm onsubmit="event.preventDefault();event.stopPropagation();typedTurn()"><input aria-label="Conversation input" id=talkInput maxlength=850 placeholder="Ask or answer here"><button>Ask DS</button></form></div></section>'
+}
+function talkActive(t){return !!t&&talk===t&&!locked&&!document.hidden&&page==='Chat'&&!!$('#talkBody')}
+function endTalk(message='Conversation ended.'){
+ const t=talk
+ if(!t)return
+ talk=null;clearTimeout(t.limit);clearTimeout(t.next);clearTimeout(t.speechTimeout)
+ if(listener?.conversation===t)listener.abort()
+ window.speechSynthesis?.cancel()
+ if(!locked&&$('#talkBody'))$('#talkBody').hidden=true
+ if(!locked&&$('#talkStatus')){
+  $('#talkStatus').textContent=message
+  $('#talkActions').innerHTML=button('Start conversation','startTalk()')
+  $('#talkLog').replaceChildren();$('#talkReview').replaceChildren();$('#talkInput').value=''
+ }
+}
+function startTalk(){
+ if(locked||page!=='Chat'||chatBusy||document.hidden)return
+ if($('#chatInput').value.trim())return alert('Finish or clear your current chat draft first.')
+ stopAudio()
+ const t=talk={voice:whisperEnabled()&&!installingSpeech,topic:'day',history:[]}
+ t.limit=setTimeout(()=>{if(talk===t)endTalk('Four-minute session ended. Start again to continue.')},240000)
+ $('#talkBody').hidden=false
+ $('#talkActions').innerHTML=button('End conversation','endTalk()')
+ $('#talkBody').scrollIntoView?.({block:'center'})
+ $('#talkInput').oninput=()=>{if(talkActive(t)&&t.voice)pauseTalk(t,'Typing mode. Press Resume voice to listen again.')}
+ if(t.voice)listenTurn(t)
+ else{$('#talkStatus').textContent='Type below. Enable Whisper on the website for hands-free turns.';$('#talkInput').focus()}
+}
+function pauseTalk(t,message){
+ if(!talkActive(t))return
+ t.voice=false;clearTimeout(t.next);clearTimeout(t.speechTimeout)
+ if(listener?.conversation===t)listener.abort()
+ window.speechSynthesis?.cancel()
+ $('#talkActions').innerHTML=(whisperEnabled()&&!t.review?button('Resume voice','resumeTalk()'):'')+button('End conversation','endTalk()')
+ $('#talkStatus').textContent=message
+}
+function resumeTalk(){
+ if(!talkActive(talk)||talk.review||$('#talkInput').value.trim())return
+ talk.voice=true;listenTurn(talk)
+}
+function listenTurn(t){
+ if(!talkActive(t)||!t.voice||t.review||listener)return
+ $('#talkActions').innerHTML=button('Pause voice',"pauseTalk(talk,'Voice paused.')")+button('End conversation','endTalk()')
+ $('#talkStatus').textContent='Listening locally · Say “stop” to finish.'
+ whisperDictate(null,t)
+}
+function talkLine(t,role,text){
+ t.history.push({role,content:text})
+ t.history=t.history.slice(-8)
+ const log=$('#talkLog')
+ log.innerHTML=t.history.slice(-4).map(x=>'<p><b>'+(x.role==='user'?'You':'DS')+'</b> '+esc(x.content)+'</p>').join('')
+ log.scrollTop=log.scrollHeight
+}
+function answerTurn(t,text){
+ if(!talkActive(t))return
+ t.last=text
+ talkLine(t,'assistant',text)
+ if(!t.voice||t.review)return
+ const synth=window.speechSynthesis
+ const lang=/[஀-௿]/.test(text)?'ta':'en'
+ const voice=synth?.getVoices().find(x=>x.localService&&x.lang.toLowerCase().startsWith(lang))
+ let done=false
+ const again=()=>{
+  if(done||!talkActive(t)||!t.voice)return
+  done=true;clearTimeout(t.speechTimeout)
+  t.next=setTimeout(()=>listenTurn(t),500)
+ }
+ if(!voice){
+  $('#talkStatus').textContent='Reply shown below. No matching local speaker voice found.'
+  t.next=setTimeout(again,2000);return
+ }
+ $('#talkStatus').textContent='Speaking · The microphone is off.'
+ const u=new SpeechSynthesisUtterance(text.slice(0,450))
+ u.voice=voice;u.lang=voice.lang;u.onend=again;u.onerror=again
+ t.speechTimeout=setTimeout(()=>{if(talkActive(t))pauseTalk(t,'Playback timed out. Resume when ready.')},60000)
+ synth.speak(u)
+}
+function typedTurn(){
+ const t=talk
+ if(!talkActive(t)||chatBusy)return
+ const text=$('#talkInput').value.trim()
+ if(!text)return
+ pauseTalk(t,'Typed conversation · Only local results are automatic.')
+ $('#talkInput').value=''
+ handleTurn(t,text)
+}
+function talkRead(t,q){
+ const s=q.toLowerCase().replace(/[’]/g,"'").replace(/[.!?]+$/,'').trim()
+ if(/^(repeat|say that again|repeat that)$/.test(s))return t.last||'Ask me about your day.'
+ if(/^(what.s next|what should i do (first|next)|priorities|next|next one|aduthu enna|அடுத்து என்ன)$/.test(s)){
+  const list=priorities()
+  t.index=/^next/.test(s)&&t.topic==='priority'?(t.index||0)+1:0
+  t.topic='priority'
+  const x=list[t.index]
+  return x?x.title+' · '+(x.date<day?'Overdue since ':x.date===day?'Today ':x.date+' ')+ (x.date<day?x.date:x.time)+' · Open '+x.route+'.':'No more items due through the next seven days.'
+ }
+ if(/^(?:hello|hi|hey|vanakkam|வணக்கம்|ஹலோ)(?: ds)?[ ,!]*$|^(?:hello[, ]+)?how are you(?: today)?$/.test(s))return 'Vanakkam! I’m ready. What can I help with?'
+ if(/^(?:my day|today|today.s tasks|what.s due today|good morning|innaiku enna velai|இன்று என்ன வேலை)$/.test(s)){t.topic='day';return briefing()}
+ if(/^(?:(?:and |what about )?tomorrow|tomorrow.s tasks|naalaiku enna velai|நாளை என்ன வேலை)$/.test(s)){t.topic='day';return briefing(true)}
+ if(/^(?:daily report|today.s expenses|how much did i spend today|innaiku evlo selavu|இன்று எவ்வளவு செலவு)$/.test(s)){t.topic='spending';return dailyReview()}
+ if(t.topic==='spending'&&/^(?:and |what about )?yesterday$/.test(s))return dailyReview(offsetDate(day,-1))
+ if(/^(my reminders|reminders today|show my reminders|rent report|read my notes)$/.test(s))return deskCommand(s)
+ if(/^(?:time|what time is it)$/.test(s))return new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+ return moneyCommand(s)
+}
+function planTurn(t,raw){
+ const text=stripGreeting(raw).trim().replace(/[.!?]+$/,'')
+ if(/^(cancel|never mind|forget it)$/i.test(text)){t.pending=null;return {answer:'Cancelled. Nothing was changed.'}}
+ const p=t.pending
+ if(p?.kind==='Draft'){
+  if(!p.title)p.title=text.replace(/^to /i,'')
+  else p.body=raw.trim()
+ }else if(!p){
+  const msg=text.match(/^(?:(?:draft|send|write|compose) (?:an? )?)?(whats ?app|e-?mail|mail)(?: message)?(?: to (.+?))?(?: saying (.+))?$/i)
+  if(msg)t.pending={kind:'Draft',channel:/^w/i.test(msg[1])?'WhatsApp':'Email',title:msg[2]||'',body:msg[3]||''}
+  else if(/^remind me(?: to)?(?: |$)/i.test(text))t.pending={kind:'Task',title:text.replace(/^remind me(?: to)?\s*/i,'')}
+  else if(/^(?:take a note|note|notepad) /i.test(text))return {record:{kind:'Memo',title:text.replace(/^(?:take a note|note|notepad) /i,''),date:day},route:'Planner'}
+ }
+ const x=t.pending
+ if(x?.kind==='Draft'){
+  if(!x.title)return {answer:'Who should receive it? Give the email address, phone number or conversation name.'}
+  if(!x.body)return {answer:'What should the message say?'}
+  x.title=x.channel==='WhatsApp'?spokenNumber(x.title):x.title.replace(/ at /gi,'@').replace(/ dot /gi,'.')
+  t.pending=null
+  return {record:{...x,date:day},route:'Drafts'}
+ }
+ if(x?.kind==='Task'){
+  if(p&&!x.title)x.title=text
+  if(!x.title)return {answer:'What should I remind you about?'}
+  const details=p?text:x.title
+  const w=readWhen(details)
+  if(w.date)x.date=w.date
+  if(w.time)x.time=w.time
+  if(!x.date||!x.time)return {answer:!x.date&&!x.time?'When? Say “tomorrow at nine AM”, for example.':!x.date?'Which day? Say today or tomorrow.':'What time? Include AM or PM.'}
+  if(!(new Date(x.date+'T'+x.time)>new Date())||new Date(x.date+'T00:00Z').toISOString().slice(0,10)!==x.date){delete x.time;delete x.date;return {answer:'Choose a future day and time.'}}
+  t.pending=null
+  return {record:x,route:'Tasks'}
+ }
+ const answer=talkRead(t,text)
+ if(answer)return {answer}
+ const open=text.match(/^(?:open|show|go to) (?:my )?(.+)$/i)
+ if(open){
+  const key=open[1].toLowerCase()
+  const route=tabs.find(x=>x.toLowerCase()===key)||({whatsapp:'Inbox',gmail:'Inbox',email:'Inbox',mail:'Inbox',calendar:'Planner',notepad:'Planner',clock:'Planner','rental manager':'Rent',loans:'Payments',reminders:'Routines'})[key]
+  const url=({whatsapp:'https://web.whatsapp.com/',gmail:'https://mail.google.com/', 'zoho mail':'https://mail.zoho.com/', 'titan mail':'https://app.titan.email/'})[key]
+  if(typeof url==='string')return {route:'Inbox',url}
+  if(tabs.includes(route))return {route}
+ }
+ return {draft:raw}
+}
+function handleTurn(t,raw){
+ if(!talkActive(t))return
+ if(/^(?:stop|stop listening|end conversation|goodbye|நிறுத்து)[.!?]*$/i.test(raw.trim()))return endTalk()
+ resetIdle()
+ t.review=null
+ $('#talkReview').replaceChildren()
+ talkLine(t,'user',raw)
+ const result=planTurn(t,raw)
+ if(result.answer)return answerTurn(t,result.answer)
+ t.review=result
+ if(result.draft&&engine&&!cloudAI&&!chatBusy&&/^(what|why|how|where|when|who|explain|tell me about|என்ன|எப்படி|ஏன்)(?: |$)/i.test(raw.trim()))return askTalkModel()
+ const x=result.record
+ pauseTalk(t,x?'Review before saving. No message has been sent.':'Choose the next step or ask another question.')
+ const panel=$('#talkReview')
+ if(x){
+  panel.innerHTML='<p><strong>'+esc(x.channel||x.kind)+'</strong> · '+esc(x.date+' '+(x.time||''))+'</p><label>'+(x.body?'Recipient':'Description')+'<input id=talkTitle maxlength=500 value="'+esc(x.title)+'"></label>'+(x.body?'<label>Message<textarea id=talkMessage maxlength=2000>'+esc(x.body)+'</textarea></label>':'')+button('Save and open '+result.route,'acceptTurn()')
+ }else if(result.route){
+  panel.innerHTML=button('Open DS '+result.route,'acceptTurn()')
+  if(result.url)panel.innerHTML+=' <a target="_blank" rel="noopener noreferrer" href="'+result.url+'">Open '+new URL(result.url).hostname+' in a new tab</a> '
+ }else{
+  panel.innerHTML='<p>Review the words in Chat to use other commands or ask AI. Cloud requests require your approval.</p>'+button('Move to chat','acceptTurn()')
+  if(engine&&!cloudAI)panel.innerHTML+=button('Ask offline AI','askTalkModel()')
+ }
+ panel.innerHTML+=button('Discard','discardTurn()')
+}
+function discardTurn(){
+ if(!talkActive(talk))return
+ talk.review=null;talk.pending=null
+ $('#talkReview').replaceChildren()
+ pauseTalk(talk,'Discarded. Nothing saved.')
+}
+function acceptTurn(){
+ const t=talk
+ if(!talkActive(t)||!t.review)return
+ const {record:x,route,draft}=t.review
+ if(x){
+  const title=$('#talkTitle').value.trim(),body=x.body?$('#talkMessage').value.trim():''
+  if(!title||(x.body&&!body))return alert('Check the empty fields first.')
+  x.title=title
+  if(x.body)x.body=body
+ }
+ if(draft&&$('#chatInput').value.trim())return alert('Finish your current chat draft first.')
+ endTalk()
+ if(draft){
+  const field=$('#chatInput')
+  field.value=draft;reviewDictation(field)
+  return
+ }
+ if(x)add(x)
+ go(route)
+}
+async function askTalkModel(){
+ const t=talk
+ if(!talkActive(t)||!t.review?.draft||!engine||chatBusy)return
+ t.review=null;$('#talkReview').replaceChildren()
+ $('#talkStatus').textContent='Thinking on this device…'
+ chatBusy=true
+ try{
+  const text=await engine.createCompletion(chatPrompt(t.history),{nPredict:150,sampling:{temp:0.4},onNewToken:(_,piece,output,control)=>{if(!talkActive(t))control.abortSignal()}})
+  if(talkActive(t))answerTurn(t,text.trim()||'Please try a shorter question.')
+ }catch{if(talkActive(t))answerTurn(t,'Offline AI could not answer.')}
+ finally{chatBusy=false;if(talkActive(t)&&!t.voice)pauseTalk(t,'Ready for your next question.')}
 }

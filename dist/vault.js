@@ -29,7 +29,7 @@ else data=JSON.parse(localStorage.daybook||'[]')
 openSnapshot(data,base);locked=false;resetIdle();if(edgeHost&&location.hash==='#rent-link')page='Rent';if(edgeHost&&location.hash==='#devices')page='Transfer';save();if(edgeHost)checkGoogle()
 }catch{alert('Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
 }}
-function stopAudio(){if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
+function stopAudio(){endTalk();if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();else if(!locked)refresh()})
 function refresh(){if(locked)return;if(data.some(x=>x.expires<=Date.now())||new Date().toDateString()!==new Date(day+'T12:00').toDateString())save()}
 setInterval(()=>{refresh();checkAlerts()},20000)

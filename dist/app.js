@@ -15,7 +15,7 @@ function rows(list){return list.map(x=>'<div class=row><div><b>'+esc(x.title)+'<
 function eventDate(id){let x=data.find(y=>y.id===id);calendar(x.title,x.date,x.kind==='Recurring'&&+x.date.slice(-2)<=28?'RRULE:FREQ=MONTHLY;INTERVAL='+Number(x.interval):'',x.time)}
 const total=l=>l.reduce((a,x)=>a+Math.round(x.amount*100),0)/100
 function form(kind,hint,amount=false){return '<form class=card data-kind="'+kind+'"><input required name=title placeholder="'+hint+'">'+(amount?'<input name=amount required type=number step=.01 min=.01 placeholder="Amount ₹">':'')+(kind==='Expense'?'<select name=method><option>UPI</option><option>Cash</option><option>Card</option><option>Other</option></select>':'')+'<input aria-label="Date" type=date name=date required value="'+day+'"><button class=on>Add '+kind.toLowerCase()+'</button></form>'}
-function render(){if(locked)return;if(listener?.wakeText||listener?.clip)stopAudio();
+function render(){if(locked)return;if(talk)endTalk();if(listener?.wakeText||listener?.clip)stopAudio();
 let now=new Date();day=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);month=day.slice(0,7);period ||= day
 $('#date').textContent=now.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'long'})
 $('nav').innerHTML=navBar()
@@ -41,7 +41,7 @@ if(page==='Today'&&globalThis.LanguageModel)html+='<p>For local writing help, st
 if(page==='Today'&&typeof Phone!=='undefined')html=html.replace('</section>',()=>'</section>'+phonePanel())
 let panel={Chat:chatPage,Inbox:inbox,Transfer:()=>cloudPanel()+transfer(),Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
 if(panel)html+=panel()
-if(page==='Today')html=html.replace('<h2>Upcoming</h2>',button('Reminder schedule',"go('Routines')")+'<h2>Upcoming</h2>')
+if(page==='Today')html=html.replace('</section>',()=>'</section>'+priorityPanel()).replace('<h2>Upcoming</h2>',button('Reminder schedule',"go('Routines')")+'<h2>Upcoming</h2>')
 $('main').innerHTML=sharedPanel()+decorate(html);if(page==='Billing')prices('');addVoiceControls();if(page==='Routines'&&typeof Phone!=='undefined'&&Phone.reminderPlan)phoneSchedule()
 }
 function check(i){let key=month+i;if(data.some(x=>x.key===key)){data=data.filter(x=>x.key!==key);save()}else add({key})}
