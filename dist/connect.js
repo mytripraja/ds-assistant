@@ -256,8 +256,12 @@ function priorityPanel(){
  button('Talk to DS',"go('Chat');startTalk()")+button('All reminders',"go('Routines')")+'</section>'
 }
 function talkPanel(){
- return '<section class="card conversation"><div class=row><b>Talk to DS</b><div id=talkActions>'+button('Start conversation','startTalk()')+'</div></div>'+
- '<p id=talkStatus role=status>Ask “What’s next?” or “Draft an email”. With offline Whisper, DS listens again after answering. Replies may include private details aloud. Say “stop” to end.</p>'+
+ const wave=Array.from({length:39},(_,j)=>{
+  const i=j-19,h=6+70*Math.exp(-i*i/100)*(.52+.48*Math.cos(i*1.4))
+  return '<i style="height:'+h.toFixed(1)+'px;animation-delay:'+(-j*.07)+'s"></i>'
+ }).join('')
+ return '<section class="card conversation"><div class=voiceStage><span>On device</span><div class=soundWave aria-hidden=true>'+wave+'</div><b>Talk to DS</b><p>Ask “What’s next?” or “Draft an email”.</p><div id=talkActions>'+button('Start conversation','startTalk()')+'</div></div>'+
+ '<p id=talkStatus role=status>With Whisper, DS listens again after each reply. Replies may be spoken aloud. Say “stop” to end.</p>'+
  '<div id=talkBody hidden><div id=talkLog></div><div id=talkReview></div><form id=talkForm onsubmit="event.preventDefault();event.stopPropagation();typedTurn()"><input aria-label="Conversation input" id=talkInput maxlength=850 placeholder="Ask or answer here"><button>Ask DS</button></form></div></section>'
 }
 function talkActive(t){return !!t&&talk===t&&!locked&&!document.hidden&&page==='Chat'&&!!$('#talkBody')}

@@ -23,7 +23,7 @@ server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as p:
  audio=tmp+'/test.wav'
- subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i',"flite=text='Hello how are you':voice=slt",'-af','adelay=1000,apad=pad_dur=15','-ar','16000',audio],check=True)
+ subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i',"flite=text='Hello how are you':voice=slt",'-af','volume=0.06,adelay=1000,apad=pad_dur=15','-ar','16000',audio],check=True)
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--use-file-for-fake-audio-capture='+audio])
  t=b.new_page()
  t.set_default_timeout(60000)

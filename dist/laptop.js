@@ -73,7 +73,7 @@ function showMic(message){
   $('main').prepend(banner)
  }
  if(!banner)return
- if(!message){banner.remove();return}
+ if(!message){banner.remove();document.querySelector?.('.soundWave')?.style.removeProperty('--level');return}
  banner.textContent=message+' '
  const stop=document.createElement('button');stop.textContent=message.includes('Whisper offline')||message.includes('Transcribing')?'Cancel':'Stop listening';stop.onclick=()=>stopAudio();banner.append(stop)
 }
@@ -168,7 +168,7 @@ function wakeCommand(raw,waiting=false){
 }
 function voiceDeck(){
  const wake=typeof Phone==='undefined'&&localStorage.lang!=='ta-IN'?button('Enable Hey DS','listenForDS()')+button('Tune Hey DS','tuneWake()'):''
- return '<section class="voiceDeck"><div><strong>Voice assistant</strong><small>Speak once or say “Hey DS, my day”. '+(wake?'Listens locally in English for one request or 4 minutes. Keep this tab visible.':'Tamil needs an offline speech pack.')+'</small></div><div class="row">'+button('Speak offline','offlineChat()')+wake+button('My day','readBriefing()')+'</div></section>'
+ return '<section class="voiceDeck"><div><strong>Voice shortcuts</strong><small>Speak once or say “Hey DS, my day”. '+(wake?'Listens locally in English for one request or 4 minutes. Keep this tab visible.':'Tamil needs an offline speech pack.')+'</small></div><div class="row">'+button('Speak offline','offlineChat()')+wake+button('My day','readBriefing()')+'</div></section>'
 }
 function readBriefing(){
  stopAudio()
@@ -578,7 +578,7 @@ async function whisperDictate(wakeMic,conversation=null){
   finished=true
   release()
   if(voiced<1600||!peak){if(conversation)return pauseTalk(conversation,'No clear sound. Check your microphone and resume.');voiceStatus('No clear speech. Check the microphone input and try again.');return}
-  const gain=Math.min(8,0.9/peak)
+  const gain=Math.min(24,0.9/peak)
   const input=samples.slice(0,Math.min(used,lastVoice+8000))
   for(let i=0;i<input.length;i++)input[i]*=gain
   processing=true
@@ -624,6 +624,8 @@ async function whisperDictate(wakeMic,conversation=null){
   meter.setAttribute('aria-label','Voice level')
   done.textContent='Finish';done.onclick=finish
   banner.append(meter,state,done)
+  const wave=$('.soundWave')
+  let floor=.002
   const startAt=mic.ctx.currentTime+(wakeMic?0.18:0)
   mic.node.onaudioprocess=e=>{
    if(!active()||finished||mic.ctx.currentTime<startAt)return
@@ -632,10 +634,16 @@ async function whisperDictate(wakeMic,conversation=null){
    let power=0
    for(const x of frame){power+=x*x;peak=Math.max(peak,Math.abs(x))}
    const level=Math.sqrt(power/frame.length)
-   meter.value=Math.min(1,level*18)
-   if(level>0.006){voiced+=frame.length;lastVoice=used}
-   state.textContent=Math.floor(used/16000)+' / 25 s · '+(voiced?'Listening':'Waiting for sound')
-   if((conversation&&!voiced&&used>160000)||used>=samples.length||(voiced>=3200&&used-lastVoice>=28800))finish()
+   // Estimate ambient level slowly during speech and recover quickly in quiet gaps.
+   floor+=(level-floor)*(level<floor ? .24 : level>floor*2 ? .004 : .055)
+   const threshold=Math.max(.0018,Math.min(.028,floor*1.85))
+   meter.value=Math.min(1,Math.sqrt(Math.max(0,level-floor)*12))
+   wave?.style.setProperty('--level',String(.24+meter.value*1.06))
+   if(level>threshold){
+    voiced+=frame.length;lastVoice=used
+   }
+   state.textContent=Math.floor(used/16000)+' / 25 s · '+(used-lastVoice<6400&&voiced?'Hearing you':voiced?'Paused · keep speaking':'Waiting for sound')
+   if((conversation&&!voiced&&used>160000)||used>=samples.length||(voiced>=3200&&used-lastVoice>=38400))finish()
   }
   timer=setTimeout(finish,26000)
  }catch{mic.abort();if(conversation)pauseTalk(conversation,'Check microphone access.');voiceStatus('Microphone unavailable. Check site permission and your selected input.') }
