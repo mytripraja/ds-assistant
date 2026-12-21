@@ -1,5 +1,5 @@
 const privateURL='https://daybook-desk-4821.silkypaste1024.chatgpt.site'
-const edgeHost=globalThis.location?.origin==='https://ds-assistant.mytripraja.workers.dev'
+const edgeHost=['https://ds-assistant.mytripraja.workers.dev','https://assistant.deepusiva.com'].includes(globalThis.location?.origin)
 let provider=edgeHost?'Gemini':'OpenAI'
 function loginButtons(){
  if(!edgeHost)return ''

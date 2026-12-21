@@ -19,3 +19,9 @@ for(const name of ['Gemini','Groq']){
  assert.equal(result,'ok');assert.equal(calls,1)
 }
 console.log('Owner access and provider routing passed')
+import fs from 'node:fs'
+import vm from 'node:vm'
+for(const [origin,expected] of [['https://assistant.deepusiva.com',true],['https://ds-assistant.mytripraja.workers.dev',true],['https://ds.deepusiva.com',false],['https://assistant.deepusiva.com.example.org',false]]){
+ const code=fs.readFileSync('dist/cloud.js','utf8')
+ assert.equal(vm.runInNewContext(code+'\nedgeHost',{location:{origin},window:{addEventListener(){}},localStorage:{}}),expected)
+}
