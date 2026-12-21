@@ -14,6 +14,7 @@ for(const name of ['Gemini','Groq']){
   calls++
   assert.equal(new URL(url).hostname,name==='Groq'?'api.groq.com':'generativelanguage.googleapis.com')
   assert.ok(req.body.includes('hello'))
+  if(name==='Groq'){const data=JSON.parse(req.body);assert.equal(data.model,'openai/gpt-oss-120b');assert.ok(data.max_completion_tokens>0)}
   return Response.json({choices:[{message:{content:'ok'}}],candidates:[{content:{parts:[{text:'ok'}]}}]})
  })
  assert.equal(result,'ok');assert.equal(calls,1)
