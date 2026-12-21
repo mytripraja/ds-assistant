@@ -43,3 +43,18 @@ permit=true
 assert.equal((await preview({})).status,503)
 assert.deepEqual(await (await preview({NOTION_TOKEN:'notion-secret'})).json(),{rows:['Example']})
 assert.equal(access,1)
+const whatsapp=()=>pages.fetch(new Request(host+'/api/services/WhatsApp',{headers:{'X-DS':'1',Cookie:'__Host-ds='+token}}),{WHATSAPP_PHONE_ID:'123',WHATSAPP_TOKEN:' Bearer dummy-secret '})
+let metaResponse
+globalThis.fetch=async(url,opts)=>{
+ if(url.endsWith('/api/status'))return Response.json({ok:true})
+ assert.equal(opts.headers.Authorization,'Bearer dummy-secret')
+ return metaResponse
+}
+for(const [code,match] of [[190,/Token rejected/],[100,/Phone Number ID/],[10,/permission/],[4,/limit/]]){
+ metaResponse=Response.json({error:{code,message:'dummy-secret'}},{status:400})
+ const data=await (await whatsapp()).json()
+ assert.match(data.error,match)
+ assert.doesNotMatch(data.error,/dummy-secret/)
+}
+metaResponse=Response.json({display_phone_number:'123'})
+assert.deepEqual(await (await whatsapp()).json(),{rows:['123']})

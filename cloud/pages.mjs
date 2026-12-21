@@ -40,15 +40,28 @@ async function servicePreview(name,env){
  const idKey=wa?'WHATSAPP_PHONE_ID':'META_PAGE_ID'
  const id=env[idKey]
  if(!env[key]||(!notion&&!/^\d+$/.test(id||'')))return reply({error:'Setup required in Cloudflare Pages secrets. Add '+key+(notion?'':' and '+idKey)+'.'},503)
+ const credential=String(env[key]).trim().replace(/^Bearer\s+/i,'').trim()
+ if(!credential||/\s/.test(credential))return reply({error:'Check '+key+' in Pages. Paste the token only, then redeploy.'},503)
  const path=wa?'?fields=display_phone_number,verified_name':'/conversations?fields=updated_time,messages.limit(1){message}&limit=5&platform='+(name==='Instagram'?'instagram':'messenger')
  try{
   const r=await fetch(notion?'https://api.notion.com/v1/search':'https://graph.facebook.com/v24.0/'+id+path,{
-   redirect:'error',headers:{Authorization:'Bearer '+env[key],...(notion?{'Content-Type':'application/json','Notion-Version':'2022-06-28'}:{})},
+   redirect:'error',headers:{Authorization:'Bearer '+credential,...(notion?{'Content-Type':'application/json','Notion-Version':'2022-06-28'}:{})},
    ...(notion?{method:'POST',body:JSON.stringify({page_size:10,filter:{property:'object',value:'page'}})}:{})})
+  if(!r.ok && wa){
+   const info=(await r.json().catch(()=>null))?.error
+   const code=Number.isSafeInteger(info?.code)?info.code:0
+   const reason=info?.error_subcode===463?'Token expired. Generate a new test token and update WHATSAPP_TOKEN in Pages, then redeploy.':
+    code===190||r.status===401?'Token rejected. Replace WHATSAPP_TOKEN with a fresh token for this test number and redeploy Pages.':
+    code===100||code===803?'Check that the Phone Number ID belongs to this token and the app can access it.':
+    code===10||code===200||r.status===403?'Check whatsapp_business_management permission and access to the test number.':
+    r.status===429||[4,17,613].includes(code)?'Request limit reached. Try again later.':'Phone profile request failed.'
+   return reply({error:'WhatsApp (HTTP '+r.status+(code?', Meta '+code:'')+'). '+reason},502)
+  }
   if(!r.ok)throw Error()
   const v=await r.json()
+  if(wa&&!v?.display_phone_number)return reply({error:'WhatsApp returned no phone number. Check phone profile access.'},502)
   const rows=notion?v.results.map(x=>Object.values(x.properties).find(f=>f.type==='title')?.title.map(a=>a.plain_text).join('')||'Untitled page'):
-   wa?[[v.verified_name,v.display_phone_number].join(' · ')]:v.data.map(x=>x.updated_time+' · '+(x.messages?.data?.[0]?.message||'No text preview'))
+   wa?[[v.verified_name,v.display_phone_number].filter(Boolean).join(' · ')]:v.data.map(x=>x.updated_time+' · '+(x.messages?.data?.[0]?.message||'No text preview'))
   return reply({rows})
- }catch{return reply({error:'Provider unavailable. Check the integration permissions and credentials.'},502)}
+ }catch{return reply({error:wa?'WhatsApp could not return a readable response. Try again.':'Provider unavailable. Check the integration permissions and credentials.'},502)}
 }
