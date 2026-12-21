@@ -352,7 +352,7 @@ async function offlineChat(){
 }
 function recordingControls(){
  if(!edgeHost)return ''
- return '<div class="speechTools"><strong>Whisper · Groq</strong><select id="speechLang" aria-label="Recording language"><option value="en">English</option><option value="ta">தமிழ்</option><option value="auto">Mixed / Tanglish</option></select>'+button('Record voice','captureClip()')+'<div id="clipBar" role="status">Record up to 30 seconds. Only approved clips go to Groq.</div></div>'
+ return '<div class="speechTools"><strong>Cloud dictation · Groq Whisper Large v3</strong><select id="speechLang" onchange="localStorage.dsClipLang=this.value" aria-label="Recording language"><option value="en">English</option><option value="ta" '+(localStorage.dsClipLang==='ta'?'selected':'')+'>தமிழ்</option><option value="auto" '+(localStorage.dsClipLang==='auto'?'selected':'')+'>Mixed / Tanglish</option></select>'+button('Record voice','captureClip()')+'<div id="clipBar" role="status">Record up to 30 seconds. Only approved clips go to Groq.</div></div>'
 }
 async function captureClip(){
  if(locked||chatBusy||document.hidden)return

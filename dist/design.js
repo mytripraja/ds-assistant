@@ -20,9 +20,16 @@ const glyphs={
  Lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3'
 }
 function symbol(p){return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+glyphs[p]+'"/></svg>'}
+const sections={'Daily overview':['Today','Chat','Tasks','Inbox','Planner','Routines','Notes'],Money:['Expenses','Payments','Billing','Accounts','Rent'],Services:['Solar','Domains','Vehicle'],Personal:['Drafts','Transfer','Setup']}
 function navBar(){
- const order=['Today','Chat','Tasks','Inbox','Planner','Routines','Notes','Expenses','Payments','Billing','Accounts','Rent','Solar','Domains','Vehicle','Drafts','Transfer','Setup']
- return order.map(p=>'<button class="'+(page===p?'on':'')+'" onclick="go(\''+p+'\')">'+symbol(p)+(p==='Transfer'?'Devices':p)+'</button>').join('')+'<button onclick="lock()">'+symbol('Lock')+'Lock</button>'
+ const link=p=>'<button '+(page===p?'class="on" aria-current="page"':'')+' onclick="go(\''+p+'\')">'+symbol(p)+(p==='Transfer'?'Devices':p)+'</button>'
+ const more=Object.entries(sections).map(([label,items],i)=>'<div class=navGroup><small>'+label+'</small>'+(i?items:items.slice(4)).map(link).join('')+'</div>').join('')
+ return sections['Daily overview'].slice(0,4).map(link).join('')+'<button class=moreKey aria-expanded=false aria-controls=morePages onclick="togglePages(this)"><svg width="20" height="19" viewBox="0 0 20 20" fill="currentColor"><circle cx="3" cy="10" r="2"/><circle cx="10" cy="10" r="2"/><circle cx="17" cy="10" r="2"/></svg>More</button><div id=morePages>'+more+'<button onclick="lock()">'+symbol('Lock')+'Lock</button></div>'
+}
+function togglePages(key){
+ const open=$('#morePages').classList.toggle('expanded')
+ key.setAttribute('aria-expanded',String(open))
+ if(open)$('#morePages').scrollTop=0
 }
 function scenery(){
  const stars=Array.from({length:40},(_,i)=>'<circle cx="'+((i*97)%670)+'" cy="'+(12+(i*47)%144)+'" r="'+(i%3===0?1.8:.9)+'" fill="#fff" opacity=".65"/>').join('')
@@ -38,10 +45,29 @@ function lockScreen(){
 }
 function decorate(html){
  if(page==='Today'){
-  html=html.replace('<section class=hero>','<section class=hero>'+scenery()).replace('What’s on your mind?','Ask DS').replace('◉ Listen','◉ Listen')
+  html=html.replace('<section class=hero>','<section class=hero><button type=button class=orb aria-label="Start conversation" onclick="go(&quot;Chat&quot;);startTalk()"><i></i><i></i><i></i></button>').replace('What’s on your mind?','Ask DS').replace('◉ Listen','◉ Listen')
+  const metrics=html.match(/<div class=grid><div class=card><small>Open tasks[\s\S]*?<\/div><\/div>/)
+  if(metrics)html=html.replace(metrics[0],'').replace('</section>',()=>'</section>'+metrics[0])
   const targets=['Tasks','Expenses','Rent']
   let n=0
   html=html.replace(/<div class=card><small>/g,()=>{const t=targets[n++];return t?'<div class=card><button class=metric onclick="go(\''+t+'\')" aria-label="Open '+t+'">'+symbol(t)+'</button><small>':'<div class=card><small>'})
  }
- return '<div class=topline><small>MY WORKSPACE</small><button class=state onclick="go(\'Transfer\')">'+symbol('Transfer')+'<span data-sync>'+esc(canCloud()?cloudStatus:'Device only')+'</span></button></div>'+html
+ return '<div class=topline><small>'+(Object.keys(sections).find(k=>sections[k].includes(page))||'Workspace').toUpperCase()+'</small><button class=themeKey aria-label="Switch colour theme" onclick="switchTheme(this)">'+(localStorage.dsTheme==='light'?'☾':'☀')+'</button><button class=state onclick="go(\'Transfer\')">'+symbol('Transfer')+'<span data-sync>'+esc(canCloud()?cloudStatus:'Device only')+'</span></button></div>'+html
 }
+function spendingWeek(){
+ const entries=group('Expense')
+ const days=Array.from({length:7},(_,i)=>{
+  const date=offsetDate(day,i-6)
+  return {date,label:new Date(date+'T12:00').toLocaleDateString('en-IN',{weekday:'short'}),value:total(entries.filter(x=>x.date===date))}
+ })
+ const peak=Math.max(1,...days.map(d=>d.value))
+ return '<section class="card week"><small>Spending · Last 7 days</small><strong>'+money(days.reduce((a,d)=>a+d.value,0))+'</strong><div class=bars>'+days.map(d=>'<button title="'+d.date+' · '+money(d.value)+'" aria-label="'+d.date+' · '+money(d.value)+'" onclick="period=\''+d.date+'\';go(\'Expenses\')"><i><b style="height:'+Math.max(0,100*d.value/peak)+'%"></b></i>'+d.label+'</button>').join('')+'</div><small>Tap a day to review expenses</small></section>'
+}
+
+function switchTheme(key){
+ const light=localStorage.dsTheme!=='light'
+ localStorage.dsTheme=light?'light':'dark'
+ document.body.classList.toggle('light',light)
+ key.textContent=light?'☾':'☀'
+}
+if(localStorage.dsTheme==='light')document.body.classList.add('light')
