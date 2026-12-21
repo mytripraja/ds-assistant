@@ -133,5 +133,17 @@ assert.equal(group('Event')[0].time,'17:00')
 assert(drafts().includes('sender label'))
 assert(toolsPage().includes('Open dialer'))
 await queue
+go('Inbox')
+assert(desktopInbox().includes('WhatsApp Web'))
+$('#inBody').value='two items'
+$('#inSender').value='Supplier'
+$('#inChannel').value='WhatsApp'
+$('#inCompany').value='Uncle'
+$('#inDate').value=day
+captureMessage('Request')
+assert.equal(page,'Billing')
+assert.equal(group('Request')[0].company,'Uncle')
+assert.equal(group('Request')[0].title,'Supplier · two items')
+await queue
 console.log('passed');process.exit()
 })().catch(e=>{console.error(e);process.exit(1)})

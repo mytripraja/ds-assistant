@@ -1,5 +1,5 @@
 function inbox(){
- if(typeof Phone==='undefined')return '<p>Phone previews are available in the Android app. Use Transfer to merge saved records.</p>'
+ if(typeof Phone==='undefined')return desktopInbox()
  const alerts=JSON.parse(Phone.alerts())
  return '<p>Android notification access is broad. DS filters by the app packages you select. Choose Message for WhatsApp or mail, Bank for debit and credit alerts, and Solar for daily kWh notifications. All sources start off. Hidden previews and separate Android profiles may be unavailable.</p>'+
  '<div class=row>'+button('Choose sources','Phone.sources()')+button('Android access','Phone.settings()')+button('Refresh','render()')+button('Clear previews',"Phone.dismiss('*');render()")+'</div>'+
@@ -191,4 +191,46 @@ async function suggestReply(note,field,button){
   if(!locked&&field.isConnected)field.value=result.trim()
  }catch{alert('Could not prepare a local draft.')}
  finally{chatBusy=false;button.disabled=false;button.textContent='Suggest reply';updateChat()}
+}
+function desktopInbox(){
+ const links=[['WhatsApp Web','web.whatsapp.com'],['Gmail','mail.google.com'],['Zoho Mail','mail.zoho.com'],['Titan Mail','app.titan.email']]
+ const work=group('Request').filter(x=>!x.done)
+ return '<section class="card inboxCapture"><h2>Bring in a message</h2><p>Open your inbox in another tab and paste the part you need. DS cannot read other tabs or automatically receive Android notifications here.</p>'+
+ '<div class=row>'+links.map(([label,host])=>'<a target="_blank" rel="noopener noreferrer" href="https://'+host+'/">'+label+' ↗</a>').join('')+'</div>'+
+ '<div class=inboxFields><label>Source<select id=inChannel><option>WhatsApp</option><option>Email</option></select></label><label>Sender or conversation<input id=inSender maxlength=180 placeholder="Name, phone or email"></label></div>'+
+ '<label>Message<textarea id=inBody rows=4 maxlength=2000 placeholder="Paste a message here. Leave out passwords, OTPs and banking details."></textarea></label>'+
+ '<div class=inboxFields><label>Due date<input id=inDate type=date value="'+day+'"></label><label>Company for billing<select id=inCompany><option value="">Choose company</option>'+opts(companies)+'</select></label></div>'+
+ '<p>Nothing is saved until you choose an action. Saved items use your encrypted sync settings. Unsaved text clears when you leave.</p>'+
+ '<div class=row>'+[['Task','Save task'],['Request','Save billing request'],['Reply','Prepare reply']].map(([kind,title])=>button(title,"captureMessage('"+kind+"')")).join('')+'</div></section>'+
+ '<section class=card><h2>Open billing requests · '+work.length+'</h2>'+work.slice(0,5).map(x=>item(x,x.company+' · '+x.date,act('Mark done','change',x))).join('')+
+ '<div class=row>'+['Billing','Tasks','Drafts'].map(p=>button(p,"go('"+p+"')")).join('')+'</div></section>'+
+ '<section class=card><h2>Phone and PC</h2>'+loginButtons()+'<p>Google sign-in is for DS cloud features. It does not grant access to your email. On Android, use Inbox → Choose sources in the installed APK. To move saved records, use encrypted transfer.</p>'+button('Devices and transfer',"go('Transfer')")+'</section>'
+}
+function captureMessage(kind){
+ if(locked||page!=='Inbox')return
+ const title=$('#inBody').value.trim(),sender=$('#inSender').value.trim(),channel=$('#inChannel').value
+ const date=$('#inDate').value,firm=$('#inCompany').value
+ if(!title)return alert('Paste a message first.')
+ if(kind==='Reply'){
+  go('Drafts')
+  const f=$('[data-desk=Draft]')
+  f.elements.title.value=sender
+  for(const option of f.elements.account.options)if(option.value&&record(option.value)?.channel!==channel)option.disabled=true
+  const preview=document.createElement('p')
+  preview.textContent=channel+' · '+title
+  const suggest=document.createElement('button')
+  suggest.type='button';suggest.textContent='Suggest offline reply'
+  suggest.onclick=()=>suggestReply(title,f.elements.body,suggest)
+  f.before(preview,suggest)
+  f.elements.body.focus()
+  return
+ }
+ if(!date)return alert('Choose a due date.')
+ if(kind==='Request'&&!companies.includes(firm))return alert('Choose the billing company first.')
+ const task={kind,date,title:sender?sender+' · '+title:title,channel}
+ if(kind==='Request')task.company=firm
+ if(group(kind).some(x=>!x.done&&x.title===task.title&&x.date===date&&x.company===task.company)&&!confirm('This looks like an existing entry. Save another copy?'))return
+ if(kind==='Request')company=firm
+ add(task)
+ go(kind==='Request'?'Billing':'Tasks')
 }
