@@ -60,3 +60,4 @@ body:has(nav:empty) main{grid-template-columns:1fr}.welcome>div{padding:27px}.we
 #voiceReview:empty{display:none}
 #voiceReview{font-weight:600;color:#4137a0}
 #micStatus button{background:white!important;color:#183f36!important;font-weight:700}#voiceReview,#phraseList{overflow-wrap:anywhere}
+#micStatus{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#micStatus span{flex:1 1 210px}#micStatus meter{width:90px;height:22px}

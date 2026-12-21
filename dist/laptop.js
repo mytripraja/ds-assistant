@@ -104,6 +104,20 @@ class EnglishSpeech{
    if(this.closed){stream.getTracks().forEach(t=>t.stop());return}
    this.stream=stream
    const ctx=this.ctx,rec=this.rec=new model.KaldiRecognizer(ctx.sampleRate)
+   if(this.wakeText){
+    // A small vocabulary gives short, isolated wake phrases a second pass.
+    // Keep the free-form recognizer for requests spoken in the same breath.
+    const phrases=['hey','hi','hello'].flatMap(h=>['d s','dee ess','dee es'].map(name=>h+' '+name))
+    this.keyword=new model.KaldiRecognizer(ctx.sampleRate,JSON.stringify([...phrases,'[unk]']))
+    this.keyword.on('result',e=>{
+     const phrase=e.result?.text?.trim()
+     if(!this.closed&&phrase&&wakeCommand(phrase)==='')this.wakeText(phrase,true)
+    })
+    rec.on('partialresult',e=>{
+     const partial=e.result?.partial?.trim()
+     if(!this.closed&&partial&&wakeCommand(partial)!==null)this.signal?.('I hear DS · Finish your request or pause for the tone.')
+    })
+   }
    rec.on('result',e=>{
     const text=e.result?.text?.trim()
     if(!text||this.closed)return
@@ -112,11 +126,21 @@ class EnglishSpeech{
     try{this.onresult?.({results:[[{transcript:text}]],resultIndex:0})}finally{this.onend?.()}
    })
    const node=this.node=ctx.createScriptProcessor(4096,1,1)
-   node.onaudioprocess=e=>{if(!this.closed)rec.acceptWaveform(e.inputBuffer)}
+   node.onaudioprocess=e=>{
+    if(this.closed)return
+    if(this.keyword){
+     const samples=e.inputBuffer.getChannelData(0)
+     let power=0
+     for(const sample of samples)power+=sample*sample
+     this.level(Math.sqrt(power/samples.length))
+     this.keyword.acceptWaveform(e.inputBuffer)
+    }
+    rec.acceptWaveform(e.inputBuffer)
+   }
    this.source=ctx.createMediaStreamSource(stream)
    this.source.connect(node);node.connect(ctx.destination)
    showMic(this.readyText||'Listening · speak now, then pause.')
-   if(this.wakeText){this.limit=setTimeout(()=>this.abort(),240000);return}
+   if(this.wakeText){this.setupBanner();this.limit=setTimeout(()=>this.abort(),240000);return}
    this.limit=setTimeout(()=>{rec.retrieveFinalResult();this.endTimer=setTimeout(()=>this.fail('No clear speech heard. Check your Windows input device and try again.'),1300)},15000)
   }catch(e){
    this.fail(e.name==='NotAllowedError'?'Microphone blocked. Allow the microphone in your browser and Windows Settings → Privacy & security → Microphone.':e.message||'Could not open microphone.')
@@ -127,7 +151,7 @@ class EnglishSpeech{
   if(this.closed)return
   this.closed=true;clearTimeout(this.limit);clearTimeout(this.endTimer)
   this.stream?.getTracks().forEach(t=>t.stop());this.node?.disconnect();this.source?.disconnect();this.ctx?.close()
-  this.rec?.remove();showMic('')
+  this.keyword?.remove();this.rec?.remove();showMic('')
  }
  abort(){this.finish();this.onend?.()}
  stop(){this.finish()}
@@ -136,6 +160,8 @@ class EnglishSpeech{
 // Foreground only. The recognizer discards speech before the wake phrase.
 function wakeCommand(raw,waiting=false){
  const text=raw.trim()
+ const variant=text.match(/^(?:hey|hay|hi|high|hello)[ ,]+(?:d[. ]*s|dee[ .]*(?:s|ess|es)|d (?:ess|es|yes)|the (?:s|ess|es)|dees)\b[, .!?]*/i)
+ if(variant)return text.slice(variant[0].length).trim()
  const stripped=stripGreeting(text)
  if(stripped!==text)return stripped
  return waiting?text:null
@@ -154,22 +180,63 @@ function listenForDS(){
  if($('#chatInput').value.trim())return alert('Send or clear the current draft first.')
  stopAudio()
  const mic=listener=new EnglishSpeech()
- const ready='Listening locally · Say “Hey DS” followed by your request.'
- let until=0,timer
- mic.onend=()=>{clearTimeout(timer);if(listener===mic)listener=null}
- mic.wakeText=text=>{
-  if(listener!==mic||locked||document.hidden||page!=='Chat')return mic.abort()
-  if(window.speechSynthesis?.speaking||chatBusy)return
-  const command=wakeCommand(text,Date.now()<until)
-  if(command===null)return
+ const ready='Say “Hey DS” and pause for the tone, or tap Wake now.'
+ let until=0,timer,quiet,status,meter,ignoreUntil=0
+ const active=()=>listener===mic&&!locked&&!document.hidden&&page==='Chat'&&!chatBusy
+ mic.signal=message=>{if(status&&active())status.textContent=message}
+ const noSound=()=>{if(!until)mic.signal('Very little sound. Check your microphone input and mute switch.')}
+ mic.setupBanner=()=>{
+  const banner=$('#micStatus')
+  status=document.createElement('span')
+  status.textContent=ready
+  meter=document.createElement('meter')
+  meter.max=1
+  meter.setAttribute('aria-label','Microphone level')
+  const tap=document.createElement('button')
+  tap.textContent='Wake now'
+  tap.onclick=()=>wake(false)
+  banner.replaceChildren(status,meter,tap,banner.lastElementChild)
+  quiet=setTimeout(noSound,5000)
+ }
+ mic.level=rms=>{
+  meter.value=Math.min(1,rms*18)
+  if(rms>0.004){
+   clearTimeout(quiet)
+   if(status.textContent.startsWith('Very little'))mic.signal(ready)
+  }
+ }
+ mic.onend=()=>{clearTimeout(timer);clearTimeout(quiet);if(listener===mic)listener=null}
+ function wake(fromKeyword){
+  if(!active())return
+  until=Date.now()+12000
+  ignoreUntil=Date.now()+(fromKeyword?650:0)
   clearTimeout(timer)
-  if(!command){
-   until=Date.now()+8000
-   showMic('I’m listening · Say your request now.')
-   timer=setTimeout(()=>{if(listener===mic)showMic(ready)},8000)
+  mic.signal('Yes, I’m listening! Say your request now.')
+  timer=setTimeout(()=>{until=0;mic.signal(ready)},12000)
+  const ctx=mic.ctx
+  if(ctx?.createOscillator){
+   const tone=ctx.createOscillator(),gain=ctx.createGain()
+   tone.frequency.value=740
+   gain.gain.value=0.07
+   gain.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+0.16)
+   tone.connect(gain).connect(ctx.destination)
+   tone.start();tone.stop(ctx.currentTime+0.17)
+  }
+ }
+ mic.wakeText=(text,keyword=false)=>{
+  if(!active())return mic.abort()
+  if(window.speechSynthesis?.speaking)return
+  const now=Date.now()
+  if(keyword&&now<until)return
+  const command=wakeCommand(text,now<until&&now>=ignoreUntil)
+  if(command===null){
+   if(now>=until)mic.signal('Sound detected. I missed “Hey DS”. Try again or tap Wake now.')
    return
   }
-  until=0
+  if(!command){
+   if(now>=until)wake(true)
+   return
+  }
   if(/^(cancel|stop|stop listening)$/i.test(command))return mic.abort()
   const field=$('#chatInput')
   if(!field||field.value.trim())return mic.abort()
