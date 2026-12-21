@@ -53,3 +53,9 @@ body:has(nav:empty) main{grid-template-columns:1fr}.welcome>div{padding:27px}.we
 .voiceDeck button:first-child{background:#b3f4dd;color:#133b36;font-weight:700}
 .voiceDeck .row,.modeBar{flex-wrap:wrap}
 #micStatus{z-index:20;box-shadow:0 5px 20px #24195126}
+.speechTools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px;background:#fff;border:1px solid #dedaff;border-radius:18px;margin-bottom:16px}
+.speechTools select{width:auto;max-width:100%}
+#clipBar{display:flex;flex-wrap:wrap;width:100%;align-items:center;gap:10px;color:#504590}
+#clipBar audio{max-width:100%}
+#voiceReview:empty{display:none}
+#voiceReview{font-weight:600;color:#4137a0}

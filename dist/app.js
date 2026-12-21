@@ -15,7 +15,7 @@ function rows(list){return list.map(x=>'<div class=row><div><b>'+esc(x.title)+'<
 function eventDate(id){let x=data.find(y=>y.id===id);calendar(x.title,x.date,x.kind==='Recurring'&&+x.date.slice(-2)<=28?'RRULE:FREQ=MONTHLY;INTERVAL='+Number(x.interval):'',x.time)}
 const total=l=>l.reduce((a,x)=>a+Math.round(x.amount*100),0)/100
 function form(kind,hint,amount=false){return '<form class=card data-kind="'+kind+'"><input required name=title placeholder="'+hint+'">'+(amount?'<input name=amount required type=number step=.01 min=.01 placeholder="Amount ₹">':'')+(kind==='Expense'?'<select name=method><option>UPI</option><option>Cash</option><option>Card</option><option>Other</option></select>':'')+'<input aria-label="Date" type=date name=date required value="'+day+'"><button class=on>Add '+kind.toLowerCase()+'</button></form>'}
-function render(){if(locked)return;if(listener?.wakeText)stopAudio();
+function render(){if(locked)return;if(listener?.wakeText||listener?.clip)stopAudio();
 let now=new Date();day=new Date(+now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);month=day.slice(0,7);period ||= day
 $('#date').textContent=now.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'long'})
 $('nav').innerHTML=navBar()

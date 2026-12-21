@@ -84,9 +84,9 @@ function extractContacts(){
 
 let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=brainInfo()
 function chatPage(){
- return voiceDeck()+cloudSwitch()+reminderSettings()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
+ return voiceDeck()+recordingControls()+cloudSwitch()+reminderSettings()+'<p>Say or type “I bought dinner for ₹180 UPI”. DS saves the expense and checks off dinner. Say “undo” to reverse the last purchase.</p><div class=card><b id=chatStatus>'+esc(cloudAI?'Cloud chat · confirm each message before sharing':chatStatus)+'</b>'+
  (cloudAI?'<p>Only the message you approve goes to the selected provider. Your vault stays private.</p><a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT ↗</a>':modelControls())+'</div><div id=history style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
- '<div class=card><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak',"dictate('chatInput')")+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+mobileControls()
+ '<div class=card><p role=status id=voiceReview></p><textarea id=chatInput rows=3 maxlength=850 placeholder="Tell DS what you did or ask a question"></textarea>'+button('Speak offline','offlineChat()')+button('Send','askBrain()')+button('Read aloud','readLast()')+'<label><input style="width:auto" type=checkbox id=autoRead onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Speak replies aloud</label>'+button('Clear conversation','clearBrain()')+'</div>'+mobileControls()
 }
 function clearBrain(){
  if(chatBusy)return
@@ -141,6 +141,7 @@ function chatPrompt(history){
 async function askBrain(spoken=false){
  if(locked||chatBusy)return
  
+ spoken=spoken||$('#chatInput').dataset?.spoken==='yes'
  const s=$('#chatInput').value.trim()
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')

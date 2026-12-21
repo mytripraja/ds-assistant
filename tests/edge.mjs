@@ -47,3 +47,14 @@ await assert.rejects(ask('Groq','test',{GROQ_API_KEY:'fake'},async(url,options)=
  assert.equal(options.redirect,'manual')
  return Response.redirect('https://example.org',307)
 }),/redirected/)
+import {transcribe} from '../cloud/auth.mjs'
+for(const language of ['ta','en','auto']){
+ const req=new Request('https://test.local/api/speech',{method:'POST',headers:{'Content-Type':'audio/webm;codecs=opus','X-DS-Language':language},body:new Uint8Array(1500)})
+ assert.equal(await transcribe(req,{GROQ_API_KEY:'fake'},async(url,options)=>{
+  assert.equal(url,'https://api.groq.com/openai/v1/audio/transcriptions')
+  assert.equal(options.body.get('language'),language==='auto'?null:language)
+  assert.equal(options.body.get('file').size,1500)
+  assert.equal(options.redirect,'manual')
+  return Response.json({text:'Hello, how are you?'})
+ }),'Hello, how are you?')
+}

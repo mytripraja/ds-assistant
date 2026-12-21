@@ -140,14 +140,13 @@ function saveVisit(){
  const title=($('#visit').value==='Service'?'Vehicle service':'Collect vehicle')+' · '+($('#branch').value.trim()||$('#plate').value.trim()||'Service centre')
  add({title,date,time,vehicle:true,kind:'Task'})
 }
-async function dictate(target,auto=false){
+async function dictate(target,auto=false,R=desktopRecognizer(),language=null){
  if(!auto)stopAudio()
  const el=typeof target==='string'?$('#'+target):target
- const R=desktopRecognizer()
  try{
   if(!R||!('processLocally' in R.prototype))throw Error()
   const r=new R()
-  r.lang=localStorage.lang||'en-US';r.processLocally=true
+  r.lang=language||localStorage.lang||'en-US';r.processLocally=true
   const config={langs:[r.lang],processLocally:true}
   const state=await R.available(config)
   if(state==='downloadable'&&R.install&&confirm('Download the browser’s offline language pack?')){if(!await R.install(config))throw Error()}
@@ -169,7 +168,7 @@ async function dictate(target,auto=false){
    if(el.id==='branch')clearRecipient()
    el.value=el.tagName==='TEXTAREA'&&el.value?el.value+' '+text:text
    el.dispatchEvent(new Event('input',{bubbles:true}))
-   if(el.id==='chatInput'){askBrain(true);return}
+   if(el.id==='chatInput'){if(typeof Phone==='undefined')reviewDictation(el);else askBrain(true);return}
    if(vehicleFields.some(([id])=>id===el.id)){
     listener=null
     r.stop()

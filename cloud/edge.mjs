@@ -1,5 +1,5 @@
 import {DurableObject} from 'cloudflare:workers'
-import {ChatError,verifyOwner,ownerAddress,ask,webKey} from './auth.mjs'
+import {transcribe,ChatError,verifyOwner,ownerAddress,ask,webKey} from './auth.mjs'
 import site from './worker.mjs'
 export class Vault extends DurableObject{
  constructor(ctx,env){
@@ -32,6 +32,10 @@ export default {async fetch(req,env){
  const {uid,code}=await verifyOwner(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1],env.OWNER_EMAIL)
  if(!uid)return reply(code==='verification_unavailable'?503:401,{code,error:'Sign in with the owner Google account in Devices.'})
  if(u.pathname==='/api/status')return reply(200,{sync:true,ai:!!(env.GEMINI_API_KEY||env.GROQ_API_KEY)})
+ if(u.pathname==='/api/speech'&&req.method==='POST'){
+  try{return reply(200,{text:await transcribe(req,env)})}
+  catch(e){return e instanceof ChatError?reply(e.status,{error:e.message}):reply(502,{error:'Speech service unreachable. Try offline dictation.'})}
+ }
  if(u.pathname==='/api/chat'&&req.method==='POST'){
   try{
    const {provider,message}=await req.json()

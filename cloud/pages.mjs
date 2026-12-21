@@ -4,7 +4,7 @@ export default {
  async fetch(request,env){
   const {pathname,origin}=new URL(request.url)
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
-  const routes={'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
+  const routes={'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
   if(!routes[pathname]?.includes(request.method))return new Response(null,{status:404})
   if(origin!=='https://assistant.deepusiva.com'||(request.method!=='GET'&&request.headers.get('Origin')!==origin))return new Response(null,{status:403})
   const session=pathname==='/api/session'
@@ -12,7 +12,7 @@ export default {
   if(session&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
   if(session&&request.method==='DELETE')return Response.json({ok:true},{headers:{'Set-Cookie':cookie('',0),'Cache-Control':'no-store'}})
   const headers=new Headers({Origin:backend})
-  for(const name of ['X-DS','Authorization','Content-Type']){
+  for(const name of ['X-DS','X-DS-Language','Authorization','Content-Type']){
    if(request.headers.has(name))headers.set(name,request.headers.get(name))
   }
   const saved=request.headers.get('Cookie')?.match(/(?:^|; *)__Host-ds=([A-Za-z0-9_.-]+)(?:;|$)/)?.[1]

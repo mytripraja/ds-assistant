@@ -59,3 +59,33 @@ export function webKey(input){
  const matches=String(input||'').match(/(?<![A-Za-z0-9_-])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g)
  return matches?.length===1?matches[0]:''
 }
+
+export async function transcribe(req,env,send=fetch){
+ const key=env.GROQ_API_KEY?.trim().replace(/^"([^"]+)"$/,'$1')
+ if(!key)throw new ChatError(503,'Groq speech is not configured.')
+ const type=req.headers.get('content-type')?.split(';')[0]
+ const ext={'audio/webm':'webm','audio/mp4':'mp4','audio/ogg':'ogg'}[type]
+ const lang=req.headers.get('X-DS-Language')||'auto'
+ if(!['en','ta','auto'].includes(lang)||typeof ext!=='string')throw new ChatError(400,'Unsupported recording format.')
+ const limit=2*1024*1024
+ if(Number(req.headers.get('content-length'))>limit)throw new ChatError(413,'Record a shorter clip.')
+ const parts=[]
+ let size=0
+ if(req.body)for await(const part of req.body){
+  size+=part.byteLength
+  if(size>limit)throw new ChatError(413,'Record a shorter clip.')
+  parts.push(part)
+ }
+ if(size<500)throw new ChatError(400,'No audio detected. Try again.')
+ const body=new FormData()
+ body.set('file',new Blob(parts,{type}),'voice.'+ext)
+ body.set('model','whisper-large-v3')
+ body.set('response_format','verbose_json')
+ body.set('temperature','0')
+ if(lang!=='auto')body.set('language',lang)
+ const response=await send('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body,redirect:'manual'})
+ if(!response.ok)throw new ChatError(502,response.status===429?'Groq speech limit reached. Try offline dictation.':(response.status===401||response.status===403)?'Check the Groq key and speech permissions.':'Groq speech failed ('+response.status+'). Try a new recording.')
+ const v=await response.json()
+ if(!v.text?.trim()||v.segments?.length&&v.segments.every(s=>s.no_speech_prob>0.8))throw new ChatError(422,'No clear speech detected. Move closer to the microphone.')
+ return v.text.trim()
+}

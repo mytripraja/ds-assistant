@@ -142,7 +142,7 @@ function wakeCommand(raw,waiting=false){
 }
 function voiceDeck(){
  const wake=typeof Phone==='undefined'&&localStorage.lang!=='ta-IN'?button('Enable Hey DS','listenForDS()'):''
- return '<section class="voiceDeck"><div><strong>Voice assistant</strong><small>Speak once or say “Hey DS, my day”. '+(wake?'Listens locally in English for one request or 4 minutes. Keep this tab visible.':'Tamil needs an offline speech pack.')+'</small></div><div class="row">'+button('Speak now',"dictate(\'chatInput\')")+wake+button('My day','readBriefing()')+'</div></section>'
+ return '<section class="voiceDeck"><div><strong>Voice assistant</strong><small>Speak once or say “Hey DS, my day”. '+(wake?'Listens locally in English for one request or 4 minutes. Keep this tab visible.':'Tamil needs an offline speech pack.')+'</small></div><div class="row">'+button('Speak offline','offlineChat()')+wake+button('My day','readBriefing()')+'</div></section>'
 }
 function readBriefing(){
  stopAudio()
@@ -176,8 +176,91 @@ function listenForDS(){
   mic.abort()
   field.value=command
   resetIdle()
-  askBrain(true)
+  reviewDictation(field)
  }
  mic.readyText=ready
  mic.start()
+}
+
+function reviewDictation(field){
+ field.dataset.spoken='yes'
+ field.focus()
+ field.scrollIntoView?.({block:'center'})
+ const hint=$('#voiceReview')
+ if(hint)hint.textContent='Check the words and amounts below. Edit before pressing Send.'
+}
+async function offlineChat(){
+ stopAudio()
+ const field=$('#chatInput')
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition
+ if(localStorage.lang!=='ta-IN'&&R?.available&&'processLocally' in R.prototype){
+  try{
+   if(await R.available({langs:['en-IN'],processLocally:true})==='available'){
+    if(field.isConnected&&!locked&&!document.hidden)return dictate(field,false,R,'en-IN')
+    return
+   }
+  }catch{}
+ }
+ if(field.isConnected&&!locked&&!document.hidden)return dictate(field)
+}
+function recordingControls(){
+ if(!edgeHost)return ''
+ return '<div class="speechTools"><strong>Whisper · Groq</strong><select id="speechLang" aria-label="Recording language"><option value="en">English</option><option value="ta">தமிழ்</option><option value="auto">Mixed / Tanglish</option></select>'+button('Record voice','captureClip()')+'<div id="clipBar" role="status">Record up to 30 seconds. Only approved clips go to Groq.</div></div>'
+}
+async function captureClip(){
+ if(locked||chatBusy||document.hidden)return
+ stopAudio()
+ const bar=$('#clipBar'),field=$('#chatInput'),lang=$('#speechLang').value
+ if(!googleOK){bar.textContent='Sign in with Google first.';return}
+ const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(m=>window.MediaRecorder?.isTypeSupported(m))
+ if(!mime){bar.textContent='Recording unavailable. Try Edge or Chrome.';return}
+ let stream,rec,url,timer,done=false
+ const chunks=[],controller=new AbortController()
+ function release(){clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop())}
+ const mic=listener={clip:true,abort(){
+  done=true;release();controller.abort()
+  if(rec?.state==='recording')rec.stop()
+  if(url)URL.revokeObjectURL(url)
+  if(listener===mic)listener=null
+  bar.textContent='Recording cleared.'
+ }}
+ const valid=()=>!done&&listener===mic&&!locked&&!document.hidden&&field.isConnected&&bar.isConnected
+ function control(label,fn){
+  const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;bar.append(b)
+ }
+ try{
+  bar.textContent='Allow microphone access…'
+  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
+  if(!valid()){release();return}
+  rec=new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:64000})
+  rec.ondataavailable=e=>{if(!done&&e.data.size)chunks.push(e.data)}
+  rec.onerror=()=>{mic.abort();bar.textContent='Recording failed. Check your microphone.'}
+  rec.onstop=()=>{
+   release()
+   if(!valid())return mic.abort()
+   const clip=new Blob(chunks,{type:mime.split(';')[0]})
+   if(clip.size<500){mic.abort();bar.textContent='No audio. Try speaking closer to your microphone.';return}
+   const audio=document.createElement('audio');audio.controls=true;audio.src=url=URL.createObjectURL(clip)
+   bar.textContent='Review this clip before sharing it. ';bar.append(audio)
+   control('Send audio to Groq for transcription',async()=>{
+    if(!valid())return
+    audio.pause()
+    bar.textContent='Transcribing…'
+    try{
+     const response=await fetch('/api/speech',{method:'POST',headers:{'X-DS':'1','X-DS-Language':lang,...(sessionStorage.dsToken?{Authorization:'Bearer '+sessionStorage.dsToken}:{})},body:clip,signal:controller.signal,cache:'no-store',redirect:'error'})
+     const result=await response.json()
+     if(!valid())return
+     if(!response.ok||!result.text)throw Error(result.error||'Try recording again.')
+     field.value=[field.value.trim(),result.text].filter(Boolean).join(' ')
+     mic.abort();bar.textContent='Transcript ready. Audio cleared.';reviewDictation(field)
+    }catch(e){if(valid()){mic.abort();bar.textContent=e.message}}
+   })
+   control('Discard',()=>mic.abort())
+  }
+  rec.start()
+  const finish=()=>{if(rec.state==='recording')rec.stop();release()}
+  bar.textContent='● Recording locally… '
+  control('Stop and review',finish);control('Cancel',()=>mic.abort())
+  timer=setTimeout(finish,30000)
+ }catch{mic.abort();bar.textContent='Could not record. Check your microphone permission and input device.'}
 }
