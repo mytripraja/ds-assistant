@@ -84,6 +84,7 @@ function extractContacts(){
 
 let autoRead=false,engine=null,chatBusy=false,turns=[],chatStatus=brainInfo()
 function chatPage(){
+ if(cloudMode)return simpleChat()
  const previous=turns.at(-1)
  const context=cloudAI&&previous?.role==='assistant'&&previous.source===provider?'<label class=includeReply><input type=checkbox id=includeReply> Include the previous '+esc(provider)+' answer for this follow-up</label>':''
  return talkPanel()+cloudSwitch()+'<div id=history role=log aria-live=polite style="white-space:pre-wrap">'+turns.map(t=>'<div class=card><b>'+esc(t.role==='user'?'You':'DS')+'</b><br>'+esc(t.content)+'</div>').join('')+'</div>'+
@@ -161,6 +162,7 @@ async function askBrain(spoken=false){
  const s=$('#chatInput').value.trim()
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
+ if(cloudMode&&requestService(s))return
  turns.push({role:'user',content:s})
  const answer=personalAction(s.replace(/\s+/g,' '))
  if(answer){
@@ -238,7 +240,7 @@ function captureMessage(kind){
   const suggest=document.createElement('button')
   suggest.type='button';suggest.textContent='Suggest offline reply'
   suggest.onclick=()=>suggestReply(title,f.elements.body,suggest)
-  f.before(preview,suggest)
+  if(cloudMode)f.before(preview);else f.before(preview,suggest)
   f.elements.body.focus()
   return
  }
@@ -295,6 +297,7 @@ function endTalk(message='Conversation ended.'){
  }
 }
 function startTalk(){
+ if(cloudMode){$('#chatInput')?.focus();return}
  if(locked||page!=='Chat'||chatBusy||document.hidden)return
  if($('#chatInput').value.trim())return alert('Finish or clear your current chat draft first.')
  stopAudio()

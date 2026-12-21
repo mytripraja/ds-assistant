@@ -40,11 +40,16 @@ with sync_playwright() as p:
   t.locator('#chatInput').fill(q)
   t.locator('#chatInput').press('Enter')
   assert reply in t.locator('#history').inner_text()
+ t.get_by_text('Voice and account',exact=True).click()
  t.get_by_text('Test microphone',exact=True).click()
  t.locator('#clipBar audio').wait_for(timeout=9000)
  assert not sent
  t.get_by_text('Clear test').click()
  assert not t.locator('#clipBar audio').count()
+ t.evaluate("go('Connections')")
+ assert t.locator('#serviceGrid article').count()==14
+ t.evaluate("go('Chat')")
+ assert 'offline' not in t.locator('main').inner_text().lower()
  t.evaluate("go('Planner')")
  for kind,fields,expected in [("TripBudget",["Goa","2027-01-01","2","2","5000","1000"],"1,000"),("ComparePlans",["WiFi","12","0","500","100","400"],"B saves"),("SavingPlan",["Bike","8000","2000","6"],"1,000")]:
   f=t.locator("[data-desk="+kind+"]")

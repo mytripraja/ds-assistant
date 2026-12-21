@@ -1,4 +1,5 @@
 const glyphs={
+ Connections:'M8 5v6m8-6v6M5 10h14v3a7 7 0 0 1-14 0zM12 20v3',
  Today:'M3 10 12 3l9 7v11H3z M9 21v-8h6v8',
  Chat:'M4 4h16v13H9l-5 4z M8 9h8M8 13h5',
  Inbox:'M3 13 6 4h12l3 9v7H3z M3 13h5l2 3h4l2-3h5',
@@ -20,7 +21,7 @@ const glyphs={
  Lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3'
 }
 function symbol(p){return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+glyphs[p]+'"/></svg>'}
-const sections={'Daily overview':['Today','Chat','Tasks','Inbox','Planner','Routines','Notes'],Money:['Expenses','Payments','Billing','Accounts','Rent'],Services:['Solar','Domains','Vehicle'],Personal:['Drafts','Transfer','Setup']}
+const sections={'Daily overview':[...(cloudMode?['Chat','Today','Tasks','Connections','Inbox']:['Today','Chat','Tasks','Inbox']),'Planner','Routines','Notes'],Money:['Expenses','Payments','Billing','Accounts','Rent'],Services:['Solar','Domains','Vehicle'],Personal:['Drafts','Transfer','Setup']}
 function navBar(){
  const link=p=>'<button '+(page===p?'class="on" aria-current="page"':'')+' onclick="go(\''+p+'\')">'+symbol(p)+(p==='Transfer'?'Devices':p)+'</button>'
  const more=Object.entries(sections).map(([label,items],i)=>'<div class=navGroup><small>'+label+'</small>'+(i?items:items.slice(4)).map(link).join('')+'</div>').join('')
@@ -44,7 +45,7 @@ function lockScreen(){
  return '<section class=welcome>'+scenery()+'<div><small>DS &nbsp; / &nbsp; PERSONAL ASSISTANT</small><h1>Your day,<br>in one place.</h1></div></section><section class=entry><h2>'+(revision?'Welcome back':'Set up your vault')+'</h2><p>'+(revision?'Unlock your desk to see today’s plans.':'Choose a unique passphrase you can remember. Use the same one on your phone and PC for encrypted sync.')+'</p><form id=unlock><input type=password required minlength=12 autocomplete="'+(revision?'current-password':'new-password')+'" placeholder="Passphrase · 12+ characters">'+(revision?'':'<input type=password required autocomplete=new-password placeholder="Repeat passphrase">')+'<button class=on>'+(revision?'Unlock DS':'Create encrypted vault')+' ↗</button></form><small>Auto-locks after 5 minutes. There is no passphrase recovery.</small></section>'
 }
 function decorate(html){
- if(page==='Today'){
+ if(page==='Today'&&!cloudMode){
   html=html.replace('<section class=hero>','<section class=hero><button type=button class=orb aria-label="Start conversation" onclick="go(&quot;Chat&quot;);startTalk()"><i></i><i></i><i></i></button>').replace('What’s on your mind?','Ask DS').replace('◉ Listen','◉ Listen')
   const metrics=html.match(/<div class=grid><div class=card><small>Open tasks[\s\S]*?<\/div><\/div>/)
   if(metrics)html=html.replace(metrics[0],'').replace('</section>',()=>'</section>'+metrics[0])
@@ -52,7 +53,7 @@ function decorate(html){
   let n=0
   html=html.replace(/<div class=card><small>/g,()=>{const t=targets[n++];return t?'<div class=card><button class=metric onclick="go(\''+t+'\')" aria-label="Open '+t+'">'+symbol(t)+'</button><small>':'<div class=card><small>'})
  }
- return '<div class=topline><small>'+(Object.keys(sections).find(k=>sections[k].includes(page))||'Workspace').toUpperCase()+'</small><button class=themeKey aria-label="Switch colour theme" onclick="switchTheme(this)">'+(localStorage.dsTheme==='light'?'☾':'☀')+'</button><button class=state onclick="go(\'Transfer\')">'+symbol('Transfer')+'<span data-sync>'+esc(canCloud()?cloudStatus:'Device only')+'</span></button></div>'+html
+ return '<div class=topline><small>'+(Object.keys(sections).find(k=>sections[k].includes(page))||'Workspace').toUpperCase()+'</small><button class=themeKey aria-label="Switch colour theme" onclick="switchTheme(this)">'+(document.body?.classList?.contains?.('light')?'☾':'☀')+'</button><button class=state onclick="go(\'Transfer\')">'+symbol('Transfer')+'<span data-sync>'+esc(canCloud()?cloudStatus:cloudMode?'Sync off':'Device only')+'</span></button></div>'+html
 }
 function spendingWeek(){
  const entries=group('Expense')
@@ -65,9 +66,9 @@ function spendingWeek(){
 }
 
 function switchTheme(key){
- const light=localStorage.dsTheme!=='light'
+ const light=!document.body?.classList?.contains?.('light')
  localStorage.dsTheme=light?'light':'dark'
  document.body.classList.toggle('light',light)
  key.textContent=light?'☾':'☀'
 }
-if(localStorage.dsTheme==='light')document.body.classList.add('light')
+if(localStorage.dsTheme==='light'||(cloudMode&&!localStorage.dsTheme))document.body.classList.add('light')

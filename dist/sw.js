@@ -1,5 +1,6 @@
-const shell='ds-shell-v33',extras='ds-extras-v33'
-const assets=['./','./app.js','./desk.js','./vehicle.js','./phone.js','./laptop.js','./cloud.js','./design.js','./style.css','./vosk.js','./connect.js','./actions.js','./engine.js','./vault.js','./manifest.webmanifest','./icon192.png','./icon512.png']
+const shell='ds-shell-v34',extras='ds-extras-v34'
+const assets=['./','./app.js','./desk.js','./vehicle.js','./phone.js','./laptop.js','./cloud.js','./services.js','./design.js','./style.css','./vosk.js','./connect.js','./actions.js','./engine.js','./vault.js','./manifest.webmanifest','./icon192.png','./icon512.png']
+if(self.location.hostname==='assistant.deepusiva.com')for(const file of ['./vosk.js','./engine.js'])assets.splice(assets.indexOf(file),1)
 const optional=['./wllama.wasm','./speech-worker.js',...Array.from({length:7},(_,i)=>'./english.bin.0'+i)]
 self.addEventListener('install',e=>e.waitUntil(caches.open(shell).then(async c=>{
  await Promise.all(assets.map(async p=>{const r=await fetch(p,{redirect:'error',cache:'reload'});if(!r.ok)throw Error();await c.put(p,r)}))

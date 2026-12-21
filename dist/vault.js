@@ -2,7 +2,7 @@ const enc=new TextEncoder(), bytes=a=>new Uint8Array(a)
 let key,queue=Promise.resolve(),idle,listener,recorder,locked=true,revision=localStorage.ds
 function resetIdle(){clearTimeout(idle);if(!locked)idle=setTimeout(lock,300000)}
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,resetIdle)
-function lock(){locked=true;clearBillFiles();endRentReport();stopAudio();document.body.textContent='Locking…';queue.finally(()=>location.reload())}
+function lock(){locked=true;if(cloudMode){grants.clear();consentWindow?.close()}clearBillFiles();endRentReport();stopAudio();document.body.textContent='Locking…';queue.finally(()=>location.reload())}
 function persist(){
 let snapshot=enc.encode(JSON.stringify(localSnapshot()))
 queue=queue.then(async()=>{

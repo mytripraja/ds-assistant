@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),money=n=>'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2})
-let data=[],page='Today',company='Dad',day='',month='',period='',reply=''
-const tabs=['Today','Chat','Inbox','Transfer','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
+let data=[],page=cloudMode?'Chat':'Today',company='Dad',day='',month='',period='',reply=''
+const tabs=[...(cloudMode?['Connections']:[]),'Today','Chat','Inbox','Transfer','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
 function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render();syncMeals()}
 function go(p){if(page==='Billing')clearBillFiles();if(p!=='Rent')endRentReport();stopAudio();page=p;reply='';render();window.scrollTo?.(0,0);document.querySelector?.('nav .on')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
 function add(x){if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
@@ -10,7 +10,7 @@ if(!confirm('Export a calendar event? Your calendar provider may sync its conten
 let stamp=time?'T'+time.replace(':','')+'00':null;stamp=stamp?d.replaceAll('-','')+stamp:d.replaceAll('-','')+(repeat.includes('BYHOUR=21')?'T210000':repeat.includes('BYHOUR=7')?'T070000':'T090000')
 file('daybook.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Daybook//EN','BEGIN:VEVENT','UID:'+crypto.randomUUID()+'@daybook','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z','DTSTART:'+stamp,repeat,'SUMMARY:'+t.replace(/[\r\n,;\\]/g,' '),'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:Daybook reminder','END:VALARM',...(!repeat||repeat.includes('INTERVAL')?['BEGIN:VALARM','TRIGGER:-P1D','ACTION:DISPLAY','DESCRIPTION:Due tomorrow','END:VALARM']:[]),'END:VEVENT','END:VCALENDAR',''].filter((s,i)=>s||i>13).join('\r\n'),'text/calendar')}
 function change(id,del){let x=data.find(x=>x.id===id);if(del){if(!confirm('Delete this entry?'))return;data=data.filter(y=>y!==x)}else x.done=!x.done;save()}
-const button=(label,action)=>'<button type="button" onclick="'+action+'">'+label+'</button>'
+const button=(label,action)=>cloudMode&&/^(Dictate|Guided voice|Speak offline)/.test(label)?'':'<button type="button" onclick="'+action+'">'+label+'</button>'
 function rows(list){return list.map(x=>'<div class=row><div><b>'+esc(x.title)+'</b><br><small>'+esc([x.date,x.time,x.company,x.method,x.kind,x.amount?money(+x.amount):'',x.done?'Done':''].filter(Boolean).join(' · '))+'</small></div>'+(x.kind==='Note'?(x.audio?button('Play',"play('"+x.id+"')"):''):x.kind==='Expense'||x.kind==='Price'?'':button(x.done?'Undo':x.kind==='Rent'?'Paid':'Done',"change('"+x.id+"')"))+(['Task','Bill','Insurance','Important','Rent'].includes(x.kind)?button('Calendar',"eventDate('"+x.id+"')"):'')+button('×',"change('"+x.id+"',true)")+'</div>').join('')||'<p>No entries yet.</p>'}
 function eventDate(id){let x=data.find(y=>y.id===id);calendar(x.title,x.date,x.kind==='Recurring'&&+x.date.slice(-2)<=28?'RRULE:FREQ=MONTHLY;INTERVAL='+Number(x.interval):'',x.time)}
 const total=l=>l.reduce((a,x)=>a+Math.round(x.amount*100),0)/100
@@ -31,18 +31,20 @@ if(page==='Expenses')html+=reviewCard()+form('Expense','Expense description',tru
 if(page==='Rent')html+='<a href="https://rent.deepusiva.com" target="_blank" rel="noopener noreferrer">Open Rental Manager ↗</a>' +rentBridge()+'<p>Manual reminders</p>'+form('Rent','Tenant and rental period',true)+rows(rent)
 if(page==='Setup')html+='<h2>Morning briefing</h2><p>Import a daily 7 am prompt. Open DS and ask “my day” to review due work.</p>'+button('Add morning reminder',"calendar('Open DS for your daily review',day,'RRULE:FREQ=DAILY;BYHOUR=7')")+'<h2>Connections</h2><p>CRM and call assistant are disconnected. No background access.</p>'+'<h2>Reminders</h2><p>Import each downloaded event into your calendar and enable alerts. Monthly events start on the 5th at 9 am local time.</p>'+button('Monthly auditor review',"calendar('Prepare bills for Dad’s auditor',month+'-05','RRULE:FREQ=MONTHLY')")+button('Monthly GST review',"calendar('Review Uncle’s GST',month+'-05','RRULE:FREQ=MONTHLY')")+button('Daily spending review',"calendar('Review expenses',day,'RRULE:FREQ=DAILY;BYHOUR=21')")+'<h2>Install</h2><p>Use Install app in Chrome or Edge, or Share → Add to Home Screen in Safari.</p><h2>Privacy</h2><p>Local commands only. On-device speech only. Tap Listen and say Hey DS, Hi DS or Hello DS while Today stays open. Encrypted sync is optional in Devices. No automatic messages, calls, payments or GST filing. Backups require your vault passphrase. Temporary notes are excluded.</p>'+button('Back up records',"backup()")+'<p>Restore a Daybook backup</p><input type=file accept=".json" onchange="restore(this.files[0])">'
 if(page==='Today'){
-html=html.replace('<form data-kind="Ask">','<select aria-label="Offline speech" onchange="stopAudio();localStorage.lang=this.value"><option value="en-US">English / Tanglish</option><option value="ta-IN" '+(localStorage.lang==='ta-IN'?'selected':'')+'>தமிழ்</option></select><form style="margin-top:10px" data-kind="Ask">')
+if(!cloudMode)html=html.replace('<form data-kind="Ask">','<select aria-label="Offline speech" onchange="stopAudio();localStorage.lang=this.value"><option value="en-US">English / Tanglish</option><option value="ta-IN" '+(localStorage.lang==='ta-IN'?'selected':'')+'>தமிழ்</option></select><form style="margin-top:10px" data-kind="Ask">')
 let duePayments=schedule().filter(x=>x.date<=new Date(Date.parse(day)+7*86400000).toISOString().slice(0,10))
 if(duePayments.length)html=html.replace('</section>','</section><h2>Payments due through next week</h2>'+duePayments.map(scheduledRow).join(''))
 }
 if(page==='Today')html=html.replace('</section>',()=>'</section>'+dailySummary())
 if(page==='Setup')html+=mobileControls()
-if(page==='Today'&&globalThis.LanguageModel)html+='<p>For local writing help, start a command with “ask offline”. Requires an installed browser language model.</p>'
+if(!cloudMode&&page==='Today'&&globalThis.LanguageModel)html+='<p>For local writing help, start a command with “ask offline”. Requires an installed browser language model.</p>'
 if(page==='Today'&&typeof Phone!=='undefined')html=html.replace('</section>',()=>'</section>'+phonePanel())
-let panel={Chat:chatPage,Inbox:inbox,Transfer:()=>cloudPanel()+transfer(),Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
+let panel={Connections:()=>connections(),Chat:chatPage,Inbox:inbox,Transfer:()=>cloudPanel()+transfer(),Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
 if(panel)html+=panel()
+if(cloudMode&&page==='Today')html=html.replace(/<section class=hero>[\s\S]*?<\/section>/,'<section class="card quickDesk">'+button('Ask DS', "go('Chat')")+button('New task',"go('Tasks')")+button('Connections',"go('Connections')")+'</section>')
+if(cloudMode&&page==='Inbox')html='<h1>Inbox</h1>'+button('Manage connections',"go('Connections')")+'<details><summary>Import from browser or paste a message</summary>'+desktopInbox()+'</details>'
 if(page==='Today')html=html.replace('</section>',()=>'</section>'+'<div class=overview>'+priorityPanel()+spendingWeek()+'</div>').replace('<h2>Upcoming</h2>',button('Reminder schedule',"go('Routines')")+'<h2>Upcoming</h2>')
-$('main').innerHTML=sharedPanel()+decorate(html);if(page==='Chat'&&$('#history'))$('#history').scrollTop=$('#history').scrollHeight;if(page==='Billing')prices('');addVoiceControls();if(page==='Routines'&&typeof Phone!=='undefined'&&Phone.reminderPlan)phoneSchedule()
+$('main').innerHTML=sharedPanel()+decorate(html);if(page==='Chat'&&$('#history'))$('#history').scrollTop=$('#history').scrollHeight;if(page==='Billing')prices('');if(!cloudMode)addVoiceControls();if(page==='Routines'&&typeof Phone!=='undefined'&&Phone.reminderPlan)phoneSchedule()
 }
 function check(i){let key=month+i;if(data.some(x=>x.key===key)){data=data.filter(x=>x.key!==key);save()}else add({key})}
 function matches(s){return data.filter(x=>x.kind==='Price'&&x.company===company&&x.title.toLowerCase().includes(s.toLowerCase())).sort((a,b)=>b.date.localeCompare(a.date))}
@@ -60,7 +62,7 @@ async function restore(f){if(!f||locked)return;try{let a=await readBackup(f);if(
 function ask(s){
 const handled=personalAction(s)
 if(handled){reply=handled;render();return}
-if(/^ask offline /i.test(s)&&globalThis.LanguageModel){
+if(!cloudMode&&/^ask offline /i.test(s)&&globalThis.LanguageModel){
  reply='Thinking on device…';render();localReply(s.slice(12));return
 }
 if(clockCommand(s)||beginVehicle(s))return

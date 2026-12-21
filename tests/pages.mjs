@@ -28,3 +28,18 @@ const status=await pages.fetch(new Request(host+'/api/status',{headers:{Cookie:c
 assert.equal((await status.json()).email,'owner@example.org')
 assert.match((await session('DELETE',token)).headers.get('set-cookie'),/Max-Age=0/)
 console.log('Verified Google session handoff, rejection and sign-out')
+let permit=false, access=0
+globalThis.fetch=async(url,opts)=>{
+ if(url.endsWith('/api/status'))return Response.json({}, {status:permit?200:401})
+ access++
+ assert.equal(url,'https://api.notion.com/v1/search')
+ assert.equal(opts.headers.Authorization,'Bearer notion-secret')
+ return Response.json({results:[{properties:{Name:{type:'title',title:[{plain_text:'Example'}]}}}]})
+}
+const preview=env=>pages.fetch(new Request(host+'/api/services/Notion',{headers:{'X-DS':'1',Cookie:'__Host-ds='+token}}),env)
+assert.equal((await preview({NOTION_TOKEN:'notion-secret'})).status,401)
+assert.equal(access,0)
+permit=true
+assert.equal((await preview({})).status,503)
+assert.deepEqual(await (await preview({NOTION_TOKEN:'notion-secret'})).json(),{rows:['Example']})
+assert.equal(access,1)

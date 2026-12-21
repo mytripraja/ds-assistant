@@ -207,3 +207,53 @@ body:not(.light) main #history .card b{color:#c5baff}
 .includeReply input{width:20px;flex:none;height:20px}
 #history:not(:empty){max-height:50dvh;overflow:auto;scroll-padding:12px}
 #history>.card:last-child{margin-bottom:4px}
+body:has(.chatDesk),body:has(#serviceGrid){--violet:#216554}
+body.light:has(nav:not(:empty)){background:#fafaf8;--ink:#202727;--quiet:#555f60;--violet:#216554;--border:#e4e7e4}
+body.light nav,body.light #morePages,body.light header{background:#f0f1ed;color:#24322d}
+body.light nav button,body.light header small,body.light .navGroup small{color:#44504c}
+body.light nav button:is(:hover,.on),body.light nav .moreKey[aria-expanded=true]{background:#d9e8e0;color:#154a38}
+body.light nav:has(#morePages .on) .moreKey{color:#155f49}
+body.light #morePages button{background:transparent}
+body.light #morePages button.on{background:#d9e8e0}
+body.light header:before{background:#214a3e;color:#fff}
+main:has(.chatDesk)>h1{display:none}
+.chatDesk{max-width:770px;margin:0 auto}
+.chatDesk #history{max-height:51dvh;min-height:26dvh;overflow:auto;margin:24px 0}
+.chatDesk article{max-width:94%;padding:12px 16px;margin-bottom:8px}
+.chatDesk article p{white-space:pre-wrap;color:inherit;margin:5px 0;font-size:16px}
+.chatDesk article.user{background:#779f9222;margin-left:auto;border-radius:16px;width:fit-content}
+.chatDesk .intro{text-align:center;padding:8vh 0 12px}
+.intro h2{font:normal clamp(30px,4vw,48px)/1.12 Georgia,serif;letter-spacing:-1.3px;margin:0 0 24px;color:inherit}
+.intro button,.chatOptions button,#clipBar button,.quickDesk button{margin:3px}
+.compose{background:#fff;color:#212927;box-shadow:0 8px 30px #243c3110;border:1px solid #d6ddd9;border-radius:24px;padding:12px}
+body:not(.light) .compose{background:#171c32;color:white}
+main .compose #chatInput{background:transparent;border:0;color:inherit;resize:vertical;width:100%;margin:0;font-size:17px}
+.composeBar,.chatOptions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.composeBar select{margin-right:auto;width:auto;padding:7px}
+main .composeBar button{padding:10px}
+main .composeBar button:last-child{background:#205642;color:white;padding-inline:18px}
+#clipBar:empty,#voiceReview:empty{display:none}
+#clipBar{margin:10px;font-size:14px}
+#clipBar audio{display:block;width:100%}
+.chatOptions{justify-content:space-between;margin:12px}
+.chatOptions summary{font-size:14px}
+#serviceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,355px),1fr));gap:12px;margin-top:20px}
+#serviceGrid article{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:12px;padding:20px;border:1px solid var(--border);border-radius:18px;align-self:start}
+body.light #serviceGrid article{background:white}
+#serviceGrid small{display:block;margin-top:4px;line-height:1.4}
+#serviceGrid [role=status],#serviceGrid button:nth-child(4){grid-column:1/-1}
+#serviceGrid [role=status]:empty{display:none}
+.serviceMark{background:#deeee6;color:#23543d;font-weight:700;line-height:42px;text-align:center;border-radius:12px}
+#serviceGrid article:nth-child(3n+2) .serviceMark{background:#e4eafa;color:#334677}
+#serviceGrid article:nth-child(3n) .serviceMark{background:#f9e8d8;color:#87482c}
+@media(max-width:520px){#serviceGrid article{padding:13px;gap:8px}.composeBar button,.composeBar select{font-size:13px}.chatDesk .intro{padding:3vh 0 0}.composeBar button:last-child{padding-inline:11px}.chatDesk #history{margin:12px 0}.chatOptions{margin:8px 0}}
+#serviceGrid article.highlight{outline:2px solid #429c82;outline-offset:2px}
+#serviceGrid [role=status] button{margin:3px}
+body.light:has(nav:not(:empty)) header{background:transparent}
+@media(min-width:851px){body.light:has(nav:not(:empty)) header{background:#f0f1ed}}
+main .serviceSearch{display:block;width:100%;background:transparent;font-size:16px;margin-top:8px}
+body:not(.light) .serviceSearch{color:white}
+.serviceHelp{margin:10px 0}
+.serviceHelp summary{display:flex;align-items:center;gap:10px}
+.serviceHelp summary:before{content:"+"}
+.serviceHelp[open] summary:before{content:"−"}

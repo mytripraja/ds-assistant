@@ -1,6 +1,8 @@
+const cloudMode=globalThis.location?.hostname==='assistant.deepusiva.com'||globalThis.location?.hostname==='ds-assistant.mytripraja.workers.dev'
 const privateURL='https://daybook-desk-4821.silkypaste1024.chatgpt.site'
 const edgeHost=['https://ds-assistant.mytripraja.workers.dev','https://assistant.deepusiva.com'].includes(globalThis.location?.origin)
 let provider=edgeHost?'Gemini':'OpenAI'
+if(cloudMode&&localStorage.dsProvider==='Groq')provider='Groq'
 let googleState='Checking Google sign-in…',googleOK=false,googleTimer
 function accountView(){
  return '<b>'+esc(googleState)+'</b> '+(googleOK?button('Sign out','endSession()'):'<a href="/login.html">Sign in with Google</a>')
@@ -30,10 +32,10 @@ async function endSession(){
  }
  sessionStorage.removeItem('dsToken');lock()
 }
-function pickAI(name){provider=name;switchAI(true)}
+function pickAI(name){provider=name;if(cloudMode)localStorage.dsProvider=name;switchAI(true)}
 const hosted=edgeHost||globalThis.location?.origin===privateURL
 const canCloud=()=>hosted&&localStorage.syncMode==='yes'
-let clocks={},previous=new Map(),syncRoot=null,syncTimer,syncBusy=false,cloudStatus='Device only',lastTag='',syncGeneration=0,cloudAI=false
+let clocks={},previous=new Map(),syncRoot=null,syncTimer,syncBusy=false,cloudStatus='Device only',lastTag='',syncGeneration=0,cloudAI=cloudMode
 function b64(a){let s='';for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192));return btoa(s)}
 const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
 function durable(list){return list.filter(x=>!x.audio&&!x.expires&&x.kind!=='Note')}

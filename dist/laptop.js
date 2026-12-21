@@ -675,7 +675,7 @@ async function chooseMic(){
   menu.add(new Option('System default',''))
   for(const [i,d] of inputs.entries())if(d.deviceId)menu.add(new Option(d.label||'Input '+(i+1),d.deviceId))
   menu.value=sessionStorage.dsMic||''
-  menu.onchange=()=>{sessionStorage.dsMic=menu.value;voiceStatus('Microphone preference set for this tab. Try Speak offline.')}
+  menu.onchange=()=>{sessionStorage.dsMic=menu.value;voiceStatus('Microphone preference set for this tab.')}
   box.replaceChildren(menu)
  }catch{voiceStatus('Allow microphone access in browser settings, then retry.')}
 }
