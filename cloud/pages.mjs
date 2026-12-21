@@ -1,5 +1,5 @@
 // Pages advanced mode. Only forward DS API calls to the deployed Worker.
-const backend='https://ds-assistant-web.mytripraja.workers.dev'
+const backend='https://ds-assistant.mytripraja.workers.dev'
 export default {
  async fetch(request,env){
   const {pathname,origin}=new URL(request.url)

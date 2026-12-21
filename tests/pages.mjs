@@ -4,7 +4,7 @@ const host='https://assistant.deepusiva.com'
 let calls=0
 globalThis.fetch=async (url,options)=>{
  calls++
- assert.equal(url,'https://ds-assistant-web.mytripraja.workers.dev/api/chat')
+ assert.equal(url,'https://ds-assistant.mytripraja.workers.dev/api/chat')
  assert.equal(options.headers.get('Authorization'),'Bearer test')
  assert.equal(options.headers.get('Origin'),new URL(url).origin)
  assert.equal(options.headers.has('Cookie'),false)
