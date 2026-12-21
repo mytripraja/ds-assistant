@@ -15,3 +15,9 @@ From the owner's Data Backup or Google Sheets Export screen, download the paymen
 ## Android 1.4
 
 Export an encrypted backup before updating. Install over the previous signed test APK. In Inbox select Choose sources, select only needed apps, then grant Android notification access if comfortable. It is a broad system permission. Previews are limited to recent notifications with visible content. Work profiles and cloned apps may be inaccessible. Reply from a preview opens draft preparation. No direct mailbox login or full chat history is available. This offline APK uses encrypted file transfer with the web app. Calendar, Clock, mail, WhatsApp and dialer handoffs use external apps.
+
+## Live rent totals on the web
+
+Close other DS tabs first. At https://rent.deepusiva.com/owner/more?tool=dataBackup sign in as the owner, choose the property, and select Connect DS Assistant under Data Backup. Approve a read-only session and unlock the new DS tab. Choose Start report. Keep both pages open. DS displays payment totals by period and status without writing them to the vault. The saved CSV report and the chat command “rent report” remain separate. The live report refreshes every two minutes while visible. The connection lasts up to 15 minutes and stops earlier if you leave either screen, change property or lock DS. Firebase reads can count toward usage limits.
+
+Under Expenses use Evening review for logged expenses and bank entries. Use the calendar button to import a 9 pm prompt, or enable browser alerts in Chat while DS is open and unlocked. “Daily report”, “loan status”, “upcoming payments” and “GST status” use saved DS entries only.

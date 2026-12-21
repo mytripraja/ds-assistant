@@ -83,7 +83,7 @@ function personalAction(s){
  }
  s=s.replace(/^remind me (today|tomorrow) at (.+? [ap]\.?\s*m\.?) to (.+)$/i,'remind me to $3 $1 at $2')
  if(/\b(?:paid|spent|bought|dinner|lunch|breakfast)\b/i.test(s))s=s.replace(/\b(?:you|u) (?:pee|p) (?:eye|i)$/i,'UPI')
- const result=deskCommand(s)||localAssistant(s)
+ const result=moneyCommand(s)||deskCommand(s)||localAssistant(s)
  if(result)return result
  s=s.replace(/^(?:naalaiku|naalai|நாளை) (.+?) (?:remind pannu|நினைவூட்டு)$/i,'remind me to $1 tomorrow')
     .replace(/^(?:குறிப்பு|note pannu)[: ]+/i,'note ')
@@ -218,7 +218,7 @@ function localAssistant(text){
 
 function reminderSettings(){
  if(typeof Phone!=='undefined'||!('Notification' in window))return ''
- return '<details class="card"><summary>Browser reminders · '+(localStorage.dsAlerts==='yes'&&Notification.permission==='granted'?'On':'Off')+'</summary><p>At 8 am and when timed tasks, bills or routines are due, DS can show a private notification. Keep DS open and unlocked. Use Calendar when DS is closed. Background tabs may be delayed.</p>'+button(localStorage.dsAlerts==='yes'?'Turn off alerts':'Enable alerts','toggleAlerts()')+button('Test alert','testReminder()')+'</details>'
+ return '<details class="card"><summary>Browser reminders · '+(localStorage.dsAlerts==='yes'&&Notification.permission==='granted'?'On':'Off')+'</summary><p>At 8 am, at 9 pm for the evening review, and when timed tasks, bills or routines are due, DS can show a private notification. Keep DS open and unlocked. Use Calendar when DS is closed. Background tabs may be delayed.</p>'+button(localStorage.dsAlerts==='yes'?'Turn off alerts':'Enable alerts','toggleAlerts()')+button('Test alert','testReminder()')+'</details>'
 }
 async function notifyDesk(text,tag){
  const reg=await navigator.serviceWorker?.getRegistration()
@@ -248,10 +248,10 @@ async function checkAlerts(){
  const now=new Date(),time=now.toTimeString().slice(0,5),stamp=day+'T'+time
  if(localStorage.dsLastAlert===stamp)return
  const n=dueAlerts(day,time).length
- if(!n&&time!=='08:00')return
+ if(!n&&time!=='08:00'&&time!=='21:00')return
  alertBusy=true
  try{
-  if(await notifyDesk(n?'You have a reminder due. Open DS to review.':'Your morning briefing is ready. Open Chat and tap My day.','ds-'+stamp))localStorage.dsLastAlert=stamp
+  if(await notifyDesk(time==='21:00'?'Your evening review is ready. Open DS for reports and reminders.':n?'You have a reminder due. Open DS to review.':'Your morning briefing is ready. Open Chat and tap My day.','ds-'+stamp))localStorage.dsLastAlert=stamp
  }catch{}finally{alertBusy=false}
 }
 
@@ -298,4 +298,42 @@ function deskCommand(s){
   return 'Event saved in Planner for '+date+' at '+time+'. Choose Calendar to export.'
  }
  return null
+}
+
+function dailyReview(date=day){
+ const spending=group('Expense').filter(x=>x.date===date)
+ const bank=group('Transaction').filter(x=>x.date===date)
+ const sumFor=direction=>total(bank.filter(x=>x.direction===direction))
+ const methods=[...new Set(spending.map(x=>x.method||'Other'))]
+ const lines=[date+' · '+spending.length+' recorded expenses · '+money(total(spending))]
+ for(const method of methods)lines.push(method+' · '+money(total(spending.filter(x=>(x.method||'Other')===method))))
+ lines.push('Bank entries separately · Debit '+money(sumFor('Debit'))+' · Credit '+money(sumFor('Credit')))
+ lines.push('Open billing requests · '+group('Request').filter(x=>!x.done).length)
+ return lines.join('\n')
+}
+function upcomingReview(){
+ const end=offsetDate(day,7)
+ const list=data.filter(x=>['Loan','Recurring','Bill','Domain','Insurance'].includes(x.kind)&&!x.done&&x.date&&x.date<=end).sort((a,b)=>a.date.localeCompare(b.date))
+ return ['Overdue and due through '+end+' · '+list.length,...list.map(x=>(x.date<day?'Overdue · ':'')+x.date+' · '+x.title+(x.amount?' · '+money(+x.amount):''))].join('\n')
+}
+function loanReview(){
+ const loans=group('Loan').filter(x=>!x.done)
+ return ['Active loans · '+loans.length+' · Outstanding '+money(loans.reduce((n,x)=>n+Number(x.balance),0))+' · Monthly EMIs '+money(total(loans)),...loans.map(x=>{
+  const plan=projection(+x.balance,+x.rate,+x.amount)
+  return x.title+' · '+money(+x.balance)+' remaining · Next EMI '+x.date+' · '+(plan?'Estimated '+plan.count+' payments left':'Review rate and EMI')
+ })].join('\n')
+}
+function monthlyReview(){
+ return ['Dad’s bills to auditor by the 9th','Uncle’s GST review · confirm the filing deadline'].map((t,i)=>t+' · '+(data.some(x=>x.key===month+i)?'Marked done':'Pending')).join('\n')
+}
+function moneyCommand(s){
+ const q=s.replace(/[.?!]+$/,'')
+ if(/^(?:daily report|evening report|today.s report|daily expenses report|innaiku report|இன்றைய அறிக்கை)$/i.test(q))return dailyReview()
+ if(/^(?:loan status|my loans|loan report|loan balance|emi report|என் கடன்கள்)$/i.test(q))return loanReview()
+ if(/^(?:upcoming payments|bills due|what bills are due|payments due|next seven days|entha bill katta vendum|வரும் கட்டணங்கள்)$/i.test(q))return upcomingReview()
+ if(/^(?:gst status|gst report|auditor checklist|monthly checklist)$/i.test(q))return monthlyReview()
+ return null
+}
+function reviewCard(){
+ return '<section class=card><h2>Evening review</h2><p style="white-space:pre-line">'+esc(dailyReview())+'</p><p>Bank entries may overlap with expenses. Only saved records are counted.</p><details><summary>Payments and renewals · Next 7 days</summary><p style="white-space:pre-line">'+esc(upcomingReview())+'</p></details><p>Ask DS for “daily report”, “loan status”, “upcoming payments” or “GST status”.</p>'+button('9 pm calendar reminder',"calendar('Open DS for evening review',day,'RRULE:FREQ=DAILY','21:00')")+'</section>'
 }

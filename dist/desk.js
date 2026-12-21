@@ -43,7 +43,7 @@ function scheduledRow(x){
 }
 function finance(){
  const loans=group('Loan')
- return '<div class=card>Estimated loan balance<strong>'+money(loans.reduce((s,x)=>s+Number(x.balance),0))+'</strong>'+loans.filter(x=>!x.done).length+' active loans · '+group('Recurring').length+' recurring bills</div>'+
+ return '<div class=card><h2>Payments and renewals</h2><p style="white-space:pre-line">'+esc(upcomingReview())+'</p></div><div class=card>Estimated loan balance<strong>'+money(loans.reduce((s,x)=>s+Number(x.balance),0))+'</strong>'+loans.filter(x=>!x.done).length+' active loans · '+group('Recurring').length+' recurring bills</div>'+
  '<h2>Payment schedule</h2>'+schedule().map(scheduledRow).join('')+
  '<h2>Add loan</h2><p>Estimate based on fixed monthly reducing balance and constant EMI. Fees, rate changes and prepayments are excluded.</p>'+
  formBox('Loan',field('title','Loan nickname')+amt('balance','Principal outstanding ₹')+amt('rate','Annual rate %','0')+amt('amount','EMI ₹')+due('Next EMI'),'Save loan')+
@@ -226,7 +226,7 @@ function rentReport(rows){
 function rentBridge(){
  const x=group('RentExport')[0]
  const rows=x?JSON.parse(x.body):[]
- return '<section class=card><h2>Rental Manager</h2><p>Export rent payments from Data Backup or Google Sheets Export. Import a fresh CSV to replace the last report. Manual rent reminders stay separate.</p><input type=file accept=".csv,text/csv" onchange="loadRent(this)">'+(x?'<h3>Imported '+esc(x.date)+'</h3>'+esc(rentReport(rows))+'<details><summary>Payment history</summary>'+rows.map(r=>'<p>'+esc([r.period,r.house,r.status,money(r.amount)].join(' · '))+'</p>').join('')+'</details>'+act('Remove report','removeEntry',x):'')+'</section>'
+ return liveRentCard()+'<section class=card><h2>Saved CSV report</h2><p>Export rent payments from Data Backup or Google Sheets Export. Import a fresh CSV to replace the last report. Manual rent reminders stay separate.</p><input type=file accept=".csv,text/csv" onchange="loadRent(this)">'+(x?'<h3>Imported '+esc(x.date)+'</h3>'+esc(rentReport(rows))+'<details><summary>Payment history</summary>'+rows.map(r=>'<p>'+esc([r.period,r.house,r.status,money(r.amount)].join(' · '))+'</p>').join('')+'</details>'+act('Remove report','removeEntry',x):'')+'</section>'
 }
 async function loadRent(input){
  const f=input.files[0]
@@ -273,4 +273,73 @@ function assignSender(id,value){
 function senderPicker(x){
  if(!['Email','WhatsApp'].includes(x.channel))return ''
  return '<label>'+x.channel+' sender label<select onchange="assignSender(\''+x.id+'\',this.value)"><option value="">Select account</option>'+group('Account').filter(a=>a.channel===x.channel).map(a=>'<option value="'+a.id+'" '+(x.account===a.id?'selected':'')+'>'+esc(a.title)+'</option>').join('')+'</select></label>'
+}
+
+// A rental session is held only in memory in the tab opened by Rental Manager.
+const rentalOrigin='https://rent.deepusiva.com'
+let rentSession=null
+function reportRows(raw){
+ if(!Array.isArray(raw)||raw.length>5000)throw Error()
+ return raw.map(x=>{
+  if(typeof x?.period!=='string'||!x.period.trim()||x.period.length>32||!Number.isFinite(x.amount)||x.amount<0||x.amount>1e9||typeof x.status!=='string'||!/^[-a-z_ ]{1,40}$/i.test(x.status))throw Error()
+  return {period:x.period,amount:x.amount,status:x.status.toLowerCase()}
+ })
+}
+function liveRentCard(){
+ if(typeof Phone!=='undefined')return ''
+ if(!edgeHost||location.hash!=='#rent-link'||!window.opener)return '<section class=card><h2>Connect Rental Manager</h2><p>Open Rental Manager, then close this DS tab. In the owner dashboard select More → Data Backup → Connect DS Assistant. Unlock the new DS tab to view your report.</p><a target="_blank" rel="noopener noreferrer" href="https://rent.deepusiva.com/owner/more?tool=dataBackup">Open Rental Manager settings ↗</a></section>'
+ return '<section class=card><h2>Rental Manager · Read only</h2><p>Payment totals stay in this tab. Refreshes every two minutes while visible, until you leave Rent, lock DS or disconnect. The CSV report below stays separate.</p><div id=liveRent>'+liveRentContent()+'</div></section>'
+}
+function liveRentContent(){
+ if(!rentSession)return button('Start report','startRentReport()')
+ const {rows,status}=rentSession
+ const periods=[...new Set(rows.map(x=>x.period))].sort().reverse()
+ return '<p role=status>'+esc(status)+'</p>'+button('Refresh','pullRent()')+button('Stop report','endRentReport()')+
+  (rows.length?'<h3>All periods</h3><p>'+esc(rentReport(rows))+'</p>'+periods.map(p=>'<div class=row><b>'+esc(p)+'</b>'+esc(rentReport(rows.filter(r=>r.period===p)))+'</div>').join(''):'')
+}
+function paintRent(){
+ const el=$('#liveRent')
+ if(!locked&&el)el.innerHTML=liveRentContent()
+}
+function endRentReport(){
+ if(!rentSession)return
+ clearInterval(rentSession.interval)
+ clearTimeout(rentSession.timeout)
+ window.removeEventListener('message',receiveRent)
+ rentSession=null
+ paintRent()
+}
+function receiveRent(e){
+ const link=rentSession
+ if(!link||locked||page!=='Rent'||e.source!==link.source||e.origin!==rentalOrigin)return
+ if(e.data?.type==='ds-rent-end')return endRentReport()
+ if(!link.waiting||!['ds-rent-report','ds-rent-error'].includes(e.data?.type))return
+ clearTimeout(link.timeout)
+ link.waiting=false
+ try{
+  if(e.data.type!=='ds-rent-report')throw Error()
+  link.rows=reportRows(e.data.rows)
+  link.status=link.rows.length?'Updated '+new Date().toLocaleTimeString():'No recorded rent payments for this property.'
+ }catch{link.rows=[];link.status='Could not read a complete report. Check Rental Manager or import a CSV.'}
+ paintRent()
+}
+function pullRent(){
+ const link=rentSession
+ if(!link||locked||page!=='Rent'||link.source.closed||Date.now()>=link.expires)return endRentReport()
+ if(document.hidden||link.waiting||Date.now()<link.next)return
+ link.next=Date.now()+11000
+ link.waiting=true
+ link.status='Reading payments…'
+ paintRent()
+ link.timeout=setTimeout(()=>{
+  if(link!==rentSession)return
+  link.waiting=false;link.rows=[];link.status='No response. Reconnect from Data Backup in Rental Manager.';paintRent()
+ },30000)
+ link.source.postMessage({type:'ds-rent-read'},rentalOrigin)
+}
+function startRentReport(){
+ if(locked||page!=='Rent'||!edgeHost||!window.opener||location.hash!=='#rent-link'||rentSession)return
+ rentSession={source:window.opener,rows:[],expires:Date.now()+900000,next:0,interval:setInterval(pullRent,120000)}
+ window.addEventListener('message',receiveRent)
+ pullRent()
 }
