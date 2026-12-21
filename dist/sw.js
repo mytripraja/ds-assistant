@@ -1,4 +1,4 @@
-const shell='ds-shell-v26',extras='ds-extras-v26'
+const shell='ds-shell-v27',extras='ds-extras-v27'
 const assets=['./','./app.js','./desk.js','./vehicle.js','./phone.js','./laptop.js','./cloud.js','./design.js','./style.css','./vosk.js','./connect.js','./actions.js','./engine.js','./vault.js','./manifest.webmanifest','./icon192.png','./icon512.png']
 const optional=['./wllama.wasm','./speech-worker.js',...Array.from({length:7},(_,i)=>'./english.bin.0'+i)]
 self.addEventListener('install',e=>e.waitUntil(caches.open(shell).then(async c=>{
@@ -8,6 +8,7 @@ self.addEventListener('install',e=>e.waitUntil(caches.open(shell).then(async c=>
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>/^ds-(shell|extras)-/.test(k)&&![shell,extras].includes(k)).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
 self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET')return
+ if(e.request.url.startsWith(new URL('./voice-v1/',self.location).href)){e.respondWith(caches.open('whisper-base-v1').then(async c=>(await c.match(e.request))||fetch(e.request)));return}
  const matches=p=>new URL(p,self.location).href===e.request.url
  const name=assets.some(matches)?shell:optional.some(matches)?extras:null
  if(name)e.respondWith((async()=>{

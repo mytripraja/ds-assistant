@@ -1,0 +1,5 @@
+Transformers.js 3.7.6 (@huggingface/transformers), Apache-2.0
+ONNX Runtime Web (bundled with Transformers.js), MIT
+OpenAI Whisper Base multilingual, MIT, converted to ONNX by onnx-community
+https://huggingface.co/onnx-community/whisper-base/tree/27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c
+The q8 merged decoder is split into three consecutive binary parts for hosting.

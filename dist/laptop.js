@@ -75,7 +75,7 @@ function showMic(message){
  if(!banner)return
  if(!message){banner.remove();return}
  banner.textContent=message+' '
- const stop=document.createElement('button');stop.textContent='Stop listening';stop.onclick=()=>stopAudio();banner.append(stop)
+ const stop=document.createElement('button');stop.textContent=message.includes('Whisper offline')||message.includes('Transcribing')?'Cancel':'Stop listening';stop.onclick=()=>stopAudio();banner.append(stop)
 }
 function englishModel(){
  if(!recognizerModel)recognizerModel=new Promise((resolve,reject)=>{
@@ -100,7 +100,7 @@ class EnglishSpeech{
    const model=await englishModel()
    if(this.closed)return
    showMic('Allow microphone access in this browser.')
-   const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
+   const stream=await navigator.mediaDevices.getUserMedia({audio:{...preferredMic(),channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
    if(this.closed){stream.getTracks().forEach(t=>t.stop());return}
    this.stream=stream
    const ctx=this.ctx,rec=this.rec=new model.KaldiRecognizer(ctx.sampleRate)
@@ -240,6 +240,7 @@ function listenForDS(){
    tone.connect(gain).connect(ctx.destination)
    tone.start();tone.stop(ctx.currentTime+0.17)
   }
+  if(typeof whisperEnabled==='function'&&whisperEnabled()&&!installingSpeech){clearTimeout(timer);clearTimeout(quiet);whisperDictate(mic)}
  }
  mic.wakeText=(text,keyword=false)=>{
   if(!active())return mic.abort()
@@ -335,6 +336,7 @@ function reviewDictation(field,local=false){
 }
 async function offlineChat(){
  stopAudio()
+ if(whisperEnabled())return whisperDictate()
  const field=$('#chatInput')
  const R=window.SpeechRecognition||window.webkitSpeechRecognition
  if(localStorage.lang!=='ta-IN'&&R?.available&&'processLocally' in R.prototype){
@@ -374,7 +376,7 @@ async function captureClip(){
  }
  try{
   bar.textContent='Allow microphone access…'
-  stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
+  stream=await navigator.mediaDevices.getUserMedia({audio:{...preferredMic(),channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
   if(!valid()){release();return}
   rec=new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:64000})
   rec.ondataavailable=e=>{if(!done&&e.data.size)chunks.push(e.data)}
@@ -407,4 +409,174 @@ async function captureClip(){
   control('Stop and review',finish);control('Cancel',()=>mic.abort())
   timer=setTimeout(finish,30000)
  }catch{mic.abort();bar.textContent='Could not record. Check your microphone permission and input device.'}
+}
+
+// Opt-in Whisper Base. Only public model files go into Cache Storage.
+const whisperFiles=['recognize.js','transformers.min.js','ort-wasm-simd-threaded.jsep.mjs','ort-wasm-simd-threaded.jsep.wasm','model/config.json','model/generation_config.json','model/tokenizer.json','model/tokenizer_config.json','model/preprocessor_config.json','model/onnx/encoder_model_quantized.onnx','model/onnx/decoder-aa','model/onnx/decoder-ab','model/onnx/decoder-ac']
+let dictationWorker=null,installingSpeech=false
+function whisperEnabled(){return typeof Phone==='undefined'&&edgeHost&&localStorage.dsWhisper==='v1'}
+function whisperPanel(){
+ if(!edgeHost||typeof Phone!=='undefined')return ''
+ const enabled=whisperEnabled()
+ return '<section class="card"><strong>Whisper Base · Offline dictation</strong><p>English and Tamil on this device. For mixed speech try Auto. Tap Speak offline or say “Hey DS”, pause for the tone, then speak. The draft stays editable.</p><div class=row>'+
+ (enabled?'<select aria-label="Offline dictation language" onchange="localStorage.dsVoiceLang=this.value">'+[['en','English'],['ta','தமிழ்'],['auto','Auto · mixed']].map(([v,t])=>'<option value="'+v+'" '+((localStorage.dsVoiceLang||'en')===v?'selected':'')+'>'+t+'</option>').join('')+'</select>'+button('Speak offline','offlineChat()')+button('Use basic speech','setWhisper(false)'):button('Enable Whisper · ~100 MB','setWhisper(true)'))+
+ button('Choose microphone','chooseMic()')+'<span id=micChoice></span></div><p role=status id=whisperStatus>'+(enabled?'Whisper selected. Wait for “Speak now” before starting.':'Optional download from this site. Audio stays on your device.')+'</p></section>'
+}
+function voiceStatus(message){
+ const bar=$('#whisperStatus')
+ if(bar)bar.textContent=message
+}
+function dropRecognizer(){
+ dictationWorker?.terminate()
+ dictationWorker=null
+}
+function runWhisper(audio){
+ return new Promise((resolve,reject)=>{
+  const w=dictationWorker??=new Worker('/voice-v1/recognize.js',{type:'module'})
+  const fail=()=>{clearTimeout(timer);if(w===dictationWorker)dropRecognizer();reject(Error('Speech model unavailable'))}
+  const timer=setTimeout(fail,90000)
+  w.onerror=fail
+  w.onmessage=e=>{
+   clearTimeout(timer)
+   if(e.data.error)return fail()
+   w.onmessage=w.onerror=null
+   resolve(e.data)
+  }
+  w.postMessage({audio,lang:localStorage.dsVoiceLang||'en'},audio?[audio.buffer]:[])
+ })
+}
+async function setWhisper(enable){
+ if(locked||installingSpeech)return
+ stopAudio();dropRecognizer()
+ localStorage.removeItem('dsWhisper')
+ const field=$('#chatInput')
+ function redraw(){
+  if(!locked&&field.isConnected){
+   const text=field.value
+   render();$('#chatInput').value=text
+  }
+ }
+ if(!enable){redraw();return}
+ if(!navigator.serviceWorker?.controller||!window.caches)return voiceStatus('Reload DS once to finish setting up offline storage, then try again.')
+ installingSpeech=true
+ try{
+  const cache=await caches.open('whisper-base-v1')
+  for(const [i,name] of whisperFiles.entries()){
+   if(locked||!field.isConnected)return
+   voiceStatus('Preparing offline speech · '+(i+1)+' of '+whisperFiles.length+' files')
+   const path='/voice-v1/'+name
+   if(await cache.match(path))continue
+   const res=await fetch(path,{credentials:'omit',redirect:'error'})
+   if(!res.ok||res.headers.get('content-type')?.includes('text/html'))throw Error()
+   await cache.put(path,res)
+  }
+  voiceStatus('Loading multilingual speech model…')
+  if(!(await runWhisper()).ready||locked)return
+  localStorage.dsWhisper='v1'
+  redraw()
+ }catch{
+  dropRecognizer()
+  await caches.delete('whisper-base-v1').catch(()=>{})
+  voiceStatus('Setup failed. Check free storage and your connection, then retry in Edge or Chrome. Basic speech is available.')
+ }finally{installingSpeech=false}
+}
+async function whisperDictate(wakeMic){
+ const field=$('#chatInput')
+ if(locked||document.hidden||!field||installingSpeech)return
+ const mic=wakeMic||{abort(){this.stream?.getTracks().forEach(t=>t.stop());this.node?.disconnect();this.source?.disconnect();this.ctx?.close();showMic('')}}
+ const close=mic.abort.bind(mic)
+ let timer,finished=false,processing=false
+ mic.clip=true
+ listener=mic
+ const active=()=>listener===mic&&!locked&&!document.hidden&&field.isConnected
+ const release=()=>{clearTimeout(timer);close();if(listener===mic)listener=null}
+ mic.abort=()=>{
+  finished=true
+  if(processing)dropRecognizer()
+  release()
+ }
+ const samples=new Float32Array(16000*25)
+ let used=0,peak=0,voiced=0,lastVoice=0
+ async function finish(){
+  if(finished||!active())return
+  finished=true
+  release()
+  if(voiced<1600||!peak){voiceStatus('No clear speech. Check the microphone input and try again.');return}
+  const gain=Math.min(8,0.9/peak)
+  const input=samples.slice(0,Math.min(used,lastVoice+8000))
+  for(let i=0;i<input.length;i++)input[i]*=gain
+  processing=true
+  listener=mic
+  showMic('Transcribing on this device…')
+  try{
+   const result=await runWhisper(input)
+   if(!active())return
+   const text=result.text?.trim()
+   if(!text||/^\[.*\]$|^\(.*\)$|^(?:cancel|stop listening)[.!]?$/i.test(text)){voiceStatus('No draft added. Try again.');return}
+   const prior=field.value.trim()
+   field.value=[prior,text].filter(Boolean).join(' ')
+   resetIdle();reviewDictation(field,!prior)
+   voiceStatus('Transcript ready. Check names and amounts before sending.')
+  }catch{if(active())voiceStatus('Could not transcribe locally. Switch to basic speech or reinstall Whisper.')}
+  finally{processing=false;if(listener===mic){listener=null;showMic('')}}
+ }
+ try{
+  if(!wakeMic){
+   showMic('Opening microphone…')
+   mic.ctx=new AudioContext({sampleRate:16000})
+   await mic.ctx.resume()
+   if(!active())return mic.abort()
+   const stream=await navigator.mediaDevices.getUserMedia({audio:{...preferredMic(),channelCount:1,noiseSuppression:true,echoCancellation:true,autoGainControl:true}})
+   if(!active()){stream.getTracks().forEach(t=>t.stop());return}
+   mic.stream=stream
+   mic.node=mic.ctx.createScriptProcessor(2048,1,1)
+   mic.source=mic.ctx.createMediaStreamSource(stream)
+   mic.source.connect(mic.node);mic.node.connect(mic.ctx.destination)
+  }else{
+   clearTimeout(mic.limit)
+   mic.wakeText=()=>{}
+   mic.signal=()=>{}
+  }
+  if(mic.ctx.sampleRate!==16000)throw Error()
+  showMic('Speak now · Whisper offline ')
+  const banner=$('#micStatus'),meter=document.createElement('meter'),done=document.createElement('button'),state=document.createElement('span')
+  meter.setAttribute('aria-label','Voice level')
+  done.textContent='Finish';done.onclick=finish
+  banner.append(meter,state,done)
+  const startAt=mic.ctx.currentTime+(wakeMic?0.18:0)
+  mic.node.onaudioprocess=e=>{
+   if(!active()||finished||mic.ctx.currentTime<startAt)return
+   const frame=e.inputBuffer.getChannelData(0).subarray(0,samples.length-used)
+   samples.set(frame,used);used+=frame.length
+   let power=0
+   for(const x of frame){power+=x*x;peak=Math.max(peak,Math.abs(x))}
+   const level=Math.sqrt(power/frame.length)
+   meter.value=Math.min(1,level*18)
+   if(level>0.006){voiced+=frame.length;lastVoice=used}
+   state.textContent=Math.floor(used/16000)+' / 25 s · '+(voiced?'Listening':'Waiting for sound')
+   if(used>=samples.length||(voiced>=3200&&used-lastVoice>=28800))finish()
+  }
+  timer=setTimeout(finish,26000)
+ }catch{mic.abort();voiceStatus('Microphone unavailable. Check site permission and your selected input.') }
+}
+
+function preferredMic(){
+ return sessionStorage.dsMic?{deviceId:{ideal:sessionStorage.dsMic}}:{}
+}
+async function chooseMic(){
+ stopAudio()
+ const box=$('#micChoice')
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true})
+  stream.getTracks().forEach(t=>t.stop())
+  const inputs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput')
+  if(!box.isConnected||locked)return
+  const menu=document.createElement('select')
+  menu.setAttribute('aria-label','Preferred microphone for this tab')
+  menu.add(new Option('System default',''))
+  for(const [i,d] of inputs.entries())if(d.deviceId)menu.add(new Option(d.label||'Input '+(i+1),d.deviceId))
+  menu.value=sessionStorage.dsMic||''
+  menu.onchange=()=>{sessionStorage.dsMic=menu.value;voiceStatus('Microphone preference set for this tab. Try Speak offline.')}
+  box.replaceChildren(menu)
+ }catch{voiceStatus('Allow microphone access in browser settings, then retry.')}
 }

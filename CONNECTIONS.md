@@ -37,3 +37,11 @@ Open Routines. On Android, choose Enable work reminders and allow notifications,
 On desktop, enable Browser reminders and keep DS open and unlocked. Alternatively export the schedule from Routines and import the ICS file in a calendar that supports notifications. Calendar files contain event titles and dates. Replace imported entries after editing the schedule.
 
 Add meals and laundry in Routines. Adjust individual times before exporting. Enter due dates in Tasks, Payments, Rent or Domains. Next installments follow changes recorded in DS. Confirm your GST filing deadlines separately. The 5th is a review prompt.
+
+## Offline Whisper in the web app
+
+On the hosted Chat page, choose Enable Whisper while online. About 100 MB of model and runtime assets come from the DS origin. Use a current Edge or Chrome browser with enough storage and memory. Select English, Tamil or Auto for mixed speech. Try Choose microphone to switch inputs for this tab.
+
+Tap Speak offline and wait for Speak now. Leave a short pause at the end or press Finish. Cancel discards audio. Check the draft before sending, especially amounts and names. Audio stays in memory during local transcription. Cloud chat and Groq recording have separate approval steps.
+
+Hey DS still uses the basic English wake recognizer. Say the wake phrase alone, wait for the tone and speak the request to use Whisper. A command in the same breath as the wake phrase uses basic recognition. Switching back to basic speech keeps the downloaded files cached. Browser eviction can require a new download. The Android APK is separate.
