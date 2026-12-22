@@ -142,20 +142,42 @@ async function handleMeta(action,req,env,session){
   if(!grant)return fail('Choose Connect Meta first.',403)
   const query=async path=>{
    const r=await fetch(graph+path,{...options,headers:{Authorization:'Bearer '+grant}})
-   if(!r.ok)throw Error()
+   if(!r.ok){
+    const code=(await r.json().catch(()=>null))?.error?.code
+    throw Object.assign(Error(),{http:r.status,meta:Number.isSafeInteger(code)?code:0})
+   }
    return r.json()
   }
   if(ads){
-   const result=await query('me/adaccounts?fields=name,currency,insights.date_preset(last_7d){spend,clicks,impressions}&limit=25')
-   if(!result.data.length)return fail('No ad accounts shared. Check the Meta configuration.')
-   return reply({rows:result.data.map(a=>{
-    const i=a.insights?.data?.[0]
-    return a.name+' · '+(i?i.spend+' '+a.currency+' · '+i.clicks+' clicks · '+i.impressions+' impressions':'No insights returned')
-   })})
+   function reason(e){
+    const n=e.meta
+    const detail=n===190?'Session expired. Reconnect Meta.':
+     [10,200,294].includes(n)||e.http===403?'Check ads_read and permission to view performance on this ad account, then reconnect Meta.':
+     [4,17,613,80004].includes(n)||e.http===429?'Request limit reached. Retry later.':
+     n===100?'Meta rejected the request. Check the account assignment and API fields.':'Could not load data. Retry shortly.'
+    return (e.http?'HTTP '+e.http+(n?', Meta '+n:'')+' · ':'')+detail
+   }
+   let accounts
+   try{
+    accounts=(await query('me/adaccounts?fields=id,name,currency&limit=25')).data
+    if(!Array.isArray(accounts))throw Error()
+   }catch(e){return fail('Ad account list · '+reason(e),502)}
+   if(!accounts.length)return fail('No ad accounts returned. Share your ad account and check ads_read in the login configuration.')
+   const rows=await Promise.all(accounts.map(async a=>{
+    const label=a.name+' · '
+    if(!/^act_[0-9]+$/.test(a.id))return label+'Missing account ID'
+    try{
+     const report=await query(a.id+'/insights?level=account&date_preset=last_7d&fields=spend,clicks,impressions')
+     if(!Array.isArray(report.data))throw Error()
+     const i=report.data[0]
+     return label+(i?i.spend+' '+a.currency+' · '+i.clicks+' clicks · '+i.impressions+' impressions':'No activity reported for the last 7 days')
+    }catch(e){return label+'Insights · '+reason(e)}
+   }))
+   return reply({rows})
   }
   const pages=await query('me/accounts?fields=id,access_token&limit=100')
   const page=env.META_PAGE_ID?pages.data.find(p=>p.id===env.META_PAGE_ID):pages.data.length===1&&!pages.paging?.next?pages.data[0]:null
   if(!page?.access_token)return fail('Share one Facebook Page with messaging access or set META_PAGE_ID for a shared Page.')
   return servicePreview(action,{META_PAGE_ID:page.id,META_PAGE_TOKEN:page.access_token})
- }catch{return fail(action==='finish'?'DS could not finish the Meta login exchange. Return to Connections and start a fresh login.':ads?'Check ads_read and ad account access in Meta.':'Meta request failed. Check business permissions and reconnect.',502)}
+ }catch{return fail(action==='finish'?'DS could not finish the Meta login exchange. Return to Connections and start a fresh login.':ads?'Could not load Meta Ads. Retry shortly.':'Meta request failed. Check business permissions and reconnect.',502)}
 }

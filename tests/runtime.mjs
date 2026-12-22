@@ -33,7 +33,8 @@ try{
  writeFileSync(join(dir,'mock.js'),`export default {async fetch(req){
  if(req.url.endsWith('/oauth/access_token'))return Response.json({access_token:'test'})
  if(req.url.includes('/me/accounts?'))return Response.json({data:[{id:'123',access_token:'page'}]})
- if(req.url.includes('/me/adaccounts?'))return Response.json({data:[{name:'Demo'}]})
+ if(req.url.includes('/me/adaccounts?'))return Response.json({data:[{name:'Demo',id:'act_123'}]})
+ if(req.url.includes('/act_123/insights?'))return Response.json({data:[]})
  if(req.url.includes('/123/conversations?'))return Response.json({data:[{updated_time:'today'}]})
  if(req.url.includes('/456?'))return Response.json({display_phone_number:'456'})
  if(req.url.endsWith('/audio/transcriptions')){

@@ -6,7 +6,9 @@ global.fetch=async(url,o)=>{
  if(url.endsWith('/api/status'))return Response.json({})
  if(url.endsWith('/oauth/access_token'))return Response.json({access_token:'private'})
  assert.equal(o.headers.Authorization,'Bearer private')
- return Response.json({data:[{name:'Test',currency:'INR',insights:{data:[{spend:10,clicks:2,impressions:100}]}}]})
+ if(url.includes('/me/adaccounts?'))return Response.json({data:[{id:'act_123',name:'Test',currency:'INR'}]})
+ assert(url.includes('/act_123/insights?')&&url.includes('date_preset=last_7d'))
+ return Response.json({data:[{spend:10,clicks:2,impressions:100}]})
 }
 const start=await call('meta/start')
 const cookie=r=>r.headers.getSetCookie().at(-1).split(';')[0]
@@ -20,5 +22,10 @@ assert.equal(grant.status,200)
 assert(!cookie(grant).includes('private'))
 assert.equal((await call('services/MetaAds',cookie(grant),{},'other')).status,403)
 assert.deepEqual(await (await call('services/MetaAds',cookie(grant))).json(),{rows:['Test · 10 INR · 2 clicks · 100 impressions']})
+const normal=global.fetch
+global.fetch=async(url,o)=>url.includes('/me/adaccounts?')?Response.json({error:{code:10,message:'private'}},{status:403}):normal(url,o)
+const failure=await (await call('services/MetaAds',cookie(grant))).json()
+assert.match(failure.error,/Ad account list.*Meta 10.*ads_read/)
+assert.doesNotMatch(failure.error,/private/)
 Date.now=()=>Number.MAX_SAFE_INTEGER
 assert.equal((await call('services/MetaAds',cookie(grant))).status,403)
