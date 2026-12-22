@@ -2,10 +2,11 @@ import {cp,writeFile,readFile} from 'node:fs/promises'
 import {build} from 'esbuild'
 await cp('dist','.web',{recursive:true})
 await build({entryPoints:['cloud/login.mjs'],outfile:'.web/login.js',bundle:true,minify:true})
-await writeFile('.web/login.html',`<!doctype html><html lang=en><meta name=viewport content="width=device-width,initial-scale=1"><title>DS · Owner login</title><link rel=stylesheet href="/style.css"><body class=ownerLogin><main><small>DS ASSISTANT</small><h1>Connect your desk</h1><p>Sign in for cloud chat and sync. Unlock your local vault again after returning. Sign-in lasts up to one hour.</p><button disabled>Continue with Google</button> <a href="/">Back to DS</a></main><script src="/login.js"></script></html>`)
+await writeFile('.web/login.html',`<!doctype html><html lang=en><meta name=viewport content="width=device-width,initial-scale=1"><title>DS · Owner login</title><link rel=stylesheet href="/style.css"><body class=ownerLogin><main><small>DS ASSISTANT</small><h1>Connect your desk</h1><p>Sign in for cloud chat and sync. Unlock your local vault again after returning. Sign-in lasts up to one hour.</p><button disabled>Continue with Google</button> <a href="/">Back to DS</a><p><a href="/about">About DS</a> · <a href="/privacy">Privacy policy</a></p></main><script src="/login.js"></script></html>`)
 await writeFile('.web/_headers','/*\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  X-Content-Type-Options: nosniff\n')
 await cp('speech-assets','.web/voice-v1',{recursive:true})
 
 // Keep local inference in the source and standalone builds only.
 const shell=await readFile('dist/index.html','utf8')
 await writeFile('.web/index.html',shell.replace(/<script src=(?:vosk|engine)\.js><\/script>/g,''))
+await import('./public.mjs')

@@ -39,12 +39,12 @@ async function googleRows(name,token){
   const list=await read(base+'?labelIds=INBOX&maxResults=5')
   return Promise.all((list.messages||[]).map(async m=>{
    const mail=await read(base+'/'+encodeURIComponent(m.id)+'?format=metadata&metadataHeaders=Subject&metadataHeaders=From')
-   const head=k=>mail.payload.headers.find(h=>h.name.toLowerCase()===k)?.value||''
+   const head=k=>mail.payload?.headers?.find(h=>h.name.toLowerCase()===k)?.value||''
    return {sender:head('from'),text:[head('subject'),mail.snippet].filter(Boolean).join(' · ')}
   }))
  }
  if(name==='Calendar'){
-  const list=await read('https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=8&timeMin='+encodeURIComponent(new Date().toISOString()))
+  const list=await read('https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&fields=items(start,summary)&maxResults=8&timeMin='+encodeURIComponent(new Date().toISOString()))
   return (list.items||[]).map(x=>(x.start.date||new Date(x.start.dateTime).toLocaleString())+' · '+(x.summary||'Busy'))
  }
  if(name==='Contacts'){
@@ -53,7 +53,7 @@ async function googleRows(name,token){
  }
  const mime={Docs:'document',Sheets:'spreadsheet',Forms:'form'}[name]
  const q='trashed=false'+(mime?" and mimeType='application/vnd.google-apps."+mime+"'":'')
- return (await read('https://www.googleapis.com/drive/v3/files?pageSize=10&orderBy=modifiedTime%20desc&q='+encodeURIComponent(q))).files.map(f=>f.name)
+ return (await read('https://www.googleapis.com/drive/v3/files?fields=files(name)&pageSize=10&orderBy=modifiedTime%20desc&q='+encodeURIComponent(q))).files.map(f=>f.name)
 }
 function connectGoogle(name,out){
  consentWindow?.close()
