@@ -8,6 +8,7 @@ const services={
  Sheets:['drive.metadata.readonly','Recently modified spreadsheets'],
  Forms:['drive.metadata.readonly','Recently modified forms'],
  WhatsApp:['server','Business phone profile · personal chats use Inbox Link'],
+ MetaAds:['server','Last 7 days · spend, clicks and impressions'],
  Facebook:['server','Recent conversations on a managed Page'],
  Instagram:['server','Professional inbox via a linked Facebook Page'],
  Notion:['server','Pages shared with your integration'],
@@ -20,7 +21,8 @@ const grants=new Map()
 let consentWindow
 function connections(){
  return '<p>Choose a service to see what DS can read. Google access lasts until you lock DS or the grant expires. Nothing here goes to AI automatically.</p>'+loginButtons()+
- '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Use a Page access token with messaging access and a linked professional Instagram account. Set META_PAGE_TOKEN and META_PAGE_ID.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
+ '<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'<p id=metaInfo role=status>Connect for up to one hour, then check Facebook, Instagram or MetaAds below.</p></div>'+
+ '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Set META_APP_SECRET for business login. Select one Page linked to a professional Instagram account. Ad reports require ads_read.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
   const g=grants.get(name)
   const active=g?.until>Date.now()
   const action=type==='server'?'Check access':type.includes('.')?(active?'Refresh':'Connect'):'Open'
@@ -151,4 +153,15 @@ function filterServices(value){
   const matches=el.querySelector('b').textContent.toLowerCase().includes(value.trim().toLowerCase())
   el.style.display=matches?'':'none'
  }
+}
+
+async function metaLogin(connect){
+ const info=document.getElementById('metaInfo')
+ info.textContent=connect?'Opening Meta…':'Ending session…'
+ try{
+  const result=await api('meta/'+(connect?'start':'disconnect'),'POST',{})
+  if(connect)location.assign(result.url)
+  else {document.querySelectorAll('#serviceGrid [id]').forEach(el=>{if(/^result(Instagram|Facebook|MetaAds)$/.test(el.id))el.textContent=''})
+   info.textContent='Meta login session ended.'}
+ }catch(e){info.textContent=e.message}
 }

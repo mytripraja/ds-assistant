@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict'
+import worker from '../cloud/pages.mjs'
+const origin='https://assistant.deepusiva.com'
+const call=(action,cookie='',body={},session='owner')=>worker.fetch(new Request(origin+'/api/'+action,{method:action.startsWith('services')?'GET':'POST',headers:{Origin:origin,'X-DS':'1',Cookie:'__Host-ds='+session+'; '+cookie},body:action.startsWith('services')?undefined:JSON.stringify(body)}),{META_APP_SECRET:'secret'})
+global.fetch=async(url,o)=>{
+ if(url.endsWith('/api/status'))return Response.json({})
+ if(url.endsWith('/oauth/access_token'))return Response.json({access_token:'private'})
+ assert.equal(o.headers.Authorization,'Bearer private')
+ return Response.json({data:[{name:'Test',currency:'INR',insights:{data:[{spend:10,clicks:2,impressions:100}]}}]})
+}
+const start=await call('meta/start')
+const cookie=r=>r.headers.getSetCookie().at(-1).split(';')[0]
+const params=new URL((await start.json()).url).searchParams
+assert.equal(params.get('redirect_uri'),origin+'/api/meta/callback')
+const body={state:params.get('state'),code:'one'}
+assert.equal((await call('meta/finish',cookie(start),{...body,state:'wrong'})).status,403)
+assert.equal((await call('meta/finish',cookie(start),body,'other')).status,403)
+const grant=await call('meta/finish',cookie(start),body)
+assert.equal(grant.status,200)
+assert(!cookie(grant).includes('private'))
+assert.equal((await call('services/MetaAds',cookie(grant),{},'other')).status,403)
+assert.deepEqual(await (await call('services/MetaAds',cookie(grant))).json(),{rows:['Test · 10 INR · 2 clicks · 100 impressions']})
+Date.now=()=>Number.MAX_SAFE_INTEGER
+assert.equal((await call('services/MetaAds',cookie(grant))).status,403)

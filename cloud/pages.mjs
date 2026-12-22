@@ -4,14 +4,17 @@ export default {
  async fetch(request,env){
   const {pathname,origin}=new URL(request.url)
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
+  if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
+  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect)$/)?.[1]
   const routes={'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
-  const service=pathname.match(/^\/api\/services\/(WhatsApp|Facebook|Instagram|Notion)$/)?.[1]
+  const service=pathname.match(/^\/api\/services\/(WhatsApp|Facebook|Instagram|MetaAds|Notion)$/)?.[1]
+  if(meta)routes[pathname]=['POST']
   if(service)routes[pathname]=['GET']
   if(!routes[pathname]?.includes(request.method))return new Response(null,{status:404})
   if(origin!=='https://assistant.deepusiva.com'||(request.method!=='GET'&&request.headers.get('Origin')!==origin))return new Response(null,{status:403})
   const session=pathname==='/api/session'
   const cookie=(token,age)=>'__Host-ds='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age
-  if((session||service)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
+  if((session||service||meta)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
   if(session&&request.method==='DELETE')return Response.json({ok:true},{headers:{'Set-Cookie':cookie('',0),'Cache-Control':'no-store'}})
   const headers=new Headers({Origin:backend})
   for(const name of ['X-DS','X-DS-Language','Authorization','Content-Type']){
@@ -21,9 +24,13 @@ export default {
   if(!session&&saved&&!headers.has('Authorization'))headers.set('Authorization','Bearer '+saved)
   const token=headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1]
   if(session&&!token)return new Response(null,{status:401})
-  const upstream=await fetch(backend+((session||service)?'/api/status':pathname),{method:session?'GET':request.method,headers,body:session?undefined:request.body,redirect:'manual'})
+  const upstream=await fetch(backend+((session||service||meta)?'/api/status':pathname),{method:session||meta?'GET':request.method,headers,body:session||meta?undefined:request.body,redirect:'manual'})
   if(!upstream.headers.get('content-type')?.includes('application/json'))return Response.json({error:'Backend unavailable'},{status:502})
-  if(service&&upstream.ok&&token)return servicePreview(service,env)
+  if(meta||service){
+   if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})
+   if(meta||['Instagram','Facebook','MetaAds'].includes(service))return handleMeta(meta||service,request,env,token)
+   return servicePreview(service,env)
+  }
   if((session||pathname==='/api/status')&&upstream.ok&&token){
    const claims=JSON.parse(atob(token.split('.')[1].replaceAll('-','+').replaceAll('_','/')))
    const status=await upstream.json()
@@ -64,4 +71,88 @@ async function servicePreview(name,env){
    wa?[[v.verified_name,v.display_phone_number].filter(Boolean).join(' · ')]:v.data.map(x=>x.updated_time+' · '+(x.messages?.data?.[0]?.message||'No text preview'))
   return reply({rows})
  }catch{return reply({error:wa?'WhatsApp could not return a readable response. Try again.':'Provider unavailable. Check the integration permissions and credentials.'},502)}
+}
+
+const callback='https://assistant.deepusiva.com/api/meta/callback'
+const client_id='1698372541189032',config_id='1199424295766849'
+const graph='https://graph.facebook.com/v25.0/'
+function landing(){
+ // A same-origin request from this page can use the Strict DS session cookie.
+ const nonce=crypto.randomUUID()
+ return new Response(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>DS · Meta</title>
+ <h2>DS Assistant</h2><p id="result">Checking Meta login…</p><a href="/#devices">Return to Connections</a>
+ <script nonce="${nonce}">
+ const query=new URLSearchParams(location.search),out=document.getElementById('result')
+ history.replaceState(null,'',location.pathname)
+ const code=query.get('code'),state=query.get('state')
+ if(!code||!state)out.textContent='Meta login incomplete. Return to Connections and try again.'
+ else fetch('/api/meta/finish',{method:'POST',redirect:'error',headers:{'X-DS':'1','Content-Type':'application/json'},body:JSON.stringify({code,state})})
+ .then(r=>r.json()).then(v=>out.textContent=v.ok?'Meta authorized. Return to Connections and choose Check access for each service.':v.error||'Please reconnect.')
+ .catch(()=>out.textContent='Could not complete login. Return to Connections and retry.')
+ </script>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"}})
+}
+async function handleMeta(action,req,env,session){
+ const headers=new Headers({'Cache-Control':'private,no-store'})
+ const reply=(data,status=200)=>Response.json(data,{status,headers})
+ const fail=(error,status=400)=>reply({error},status)
+ const set=(key,value,age)=>headers.append('Set-Cookie','__Host-dsm'+key+'='+value+'; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age='+age)
+ const get=key=>(req.headers.get('Cookie')||'').split(/; */).find(s=>s.startsWith('__Host-dsm'+key+'='))?.slice(11+key.length)
+ if(action==='disconnect'){set('state','',0);set('grant','',0);return reply({ok:true})}
+ const ads=action==='MetaAds',preview=ads||action==='Facebook'||action==='Instagram'
+ if(preview&&!ads&&!get('grant')&&env.META_PAGE_TOKEN)return servicePreview(action,env)
+ const secret=env.META_APP_SECRET?.trim()
+ if(!secret)return fail('Add META_APP_SECRET as a production Pages secret and redeploy DS.',503)
+ const enc=new TextEncoder()
+ const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode('DS-meta:'+secret+':'+session)),'AES-GCM',false,['encrypt','decrypt'])
+ async function save(name,value,age){
+  const iv=crypto.getRandomValues(new Uint8Array(12))
+  const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(name)},key,enc.encode(JSON.stringify([Date.now()+age*1000,value])))
+  if(bytes.byteLength>2900)throw Error()
+  set(name,btoa(String.fromCharCode(...iv,...new Uint8Array(bytes))),age)
+ }
+ async function read(name){
+  try{
+   const bytes=Uint8Array.from(atob(get(name)),c=>c.charCodeAt(0))
+   const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),additionalData:enc.encode(name)},key,bytes.slice(12))
+   const [until,value]=JSON.parse(new TextDecoder().decode(data))
+   if(until>Date.now())return value
+  }catch{}
+ }
+ if(action==='start'){
+  const state=crypto.randomUUID()
+  await save('state',state,600)
+  return reply({url:'https://www.facebook.com/v25.0/dialog/oauth?'+new URLSearchParams({client_id,config_id,state,response_type:'code',redirect_uri:callback})})
+ }
+ try{
+  const options={redirect:'error',signal:AbortSignal.timeout(15000)}
+  if(action==='finish'){
+   const {state,code}=await req.json()
+   if(!state||state!==await read('state')||typeof code!=='string'||!code||code.length>8192)return fail('Login expired. Connect Meta again.',403)
+   set('state','',0)
+   const r=await fetch(graph+'oauth/access_token',{...options,method:'POST',body:new URLSearchParams({client_id,client_secret:secret,code,redirect_uri:callback})})
+   const v=await r.json()
+   if(!r.ok||!v.access_token)return fail('Meta declined login. Check the app secret and redirect URI, then reconnect.',502)
+   await save('grant',v.access_token,Math.min(3600,v.expires_in||3600))
+   return reply({ok:true})
+  }
+  const grant=await read('grant')
+  if(!grant)return fail('Choose Connect Meta first.',403)
+  const query=async path=>{
+   const r=await fetch(graph+path,{...options,headers:{Authorization:'Bearer '+grant}})
+   if(!r.ok)throw Error()
+   return r.json()
+  }
+  if(ads){
+   const result=await query('me/adaccounts?fields=name,currency,insights.date_preset(last_7d){spend,clicks,impressions}&limit=25')
+   if(!result.data.length)return fail('No ad accounts shared. Check the Meta configuration.')
+   return reply({rows:result.data.map(a=>{
+    const i=a.insights?.data?.[0]
+    return a.name+' · '+(i?i.spend+' '+a.currency+' · '+i.clicks+' clicks · '+i.impressions+' impressions':'No insights returned')
+   })})
+  }
+  const pages=await query('me/accounts?fields=id,access_token&limit=100')
+  const page=env.META_PAGE_ID?pages.data.find(p=>p.id===env.META_PAGE_ID):pages.data.length===1&&!pages.paging?.next?pages.data[0]:null
+  if(!page?.access_token)return fail('Share one Facebook Page with messaging access or set META_PAGE_ID for a shared Page.')
+  return servicePreview(action,{META_PAGE_ID:page.id,META_PAGE_TOKEN:page.access_token})
+ }catch{return fail(ads?'Check ads_read and ad account access in Meta.':'Meta request failed. Check business permissions and reconnect.',502)}
 }
