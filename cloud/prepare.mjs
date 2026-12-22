@@ -18,3 +18,8 @@ for(const file of ['.web/index.html','.web/sw.js']){
  const source=await readFile(file,'utf8')
  await writeFile(file,source.replace('services.js','services.js?v='+revision).replace(/ds-shell-v(\d+)/,'ds-shell-v$1-'+revision))
 }
+
+for(const file of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm'])
+ await cp('node_modules/onnxruntime-web/dist/'+file,'.web/silero/'+file)
+await cp('node_modules/@ricky0123/vad-web/dist/silero_vad_v5.onnx','.web/silero/silero_vad_v5.onnx')
+for(const name of ['silero','onnx'])await cp('cloud/'+name+'-LICENSE.txt','.web/silero/'+name+'-LICENSE.txt')

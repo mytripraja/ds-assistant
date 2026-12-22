@@ -23,11 +23,14 @@ with sync_playwright() as p:
  t.set_content("""<main><div id=history></div><div id=clipBar></div><textarea id=chatInput></textarea><select id=speechLang><option>auto</option></select><button onclick="startHandsFree()">Start</button></main><script>let locked=false,page='Chat',chatBusy=false,provider='Groq',googleOK=true,listener,turns=[];const $=s=>document.querySelector(s);function stopAudio(){listener?.abort()}</script>""")
  for f in ['laptop.js','services.js']: t.add_script_tag(url='/'+f)
  t.evaluate('''const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia=async o=>{const s=await gum(o);window.track=s.getAudioTracks()[0];return s};void 0''')
+ t.evaluate('''window.scores=[];const detect=localSpeechDetector;localSpeechDetector=(signal,report)=>detect(signal,p=>{scores.push(p);report(p)});void 0''')
  t.click('button')
  try:
   t.wait_for_function("document.body.innerText.includes('in one go')",timeout=15000)
   print(t.inner_text('body'))
   t.wait_for_function("document.body.innerText.includes('Fine')",timeout=14000)
+  assert t.locator('#clipBar').get_attribute('data-detector')=='silero'
+  assert t.evaluate('Math.max(...scores) >= 0.4 && scores.at(-1) < 0.4')
   assert t.locator('#history .user p').inner_text()=='how are you?'
   t.wait_for_timeout(1000)
   assert t.evaluate('track.readyState')=='ended'

@@ -274,7 +274,7 @@ async function startHandsFree(){
   const buffered=automatic===true
   decoder.remove();decoder=null
    try{
-    set('record','Listening… Pause when finished.')
+    set('record',(mic.voice!=null?'Silero · ':'')+'Listening… Pause when finished.')
     const chunks=[],start=performance.now(),levels=[]
     let heard=0,last=start,peak=0
     rec=new MediaRecorder(buffered?delayed.stream:stream,{mimeType:mime})
@@ -309,7 +309,8 @@ async function startHandsFree(){
      peak=Math.max(level,peak*.97)
      const floor=levels.length>=10?[...levels].sort((a,b)=>a-b)[2]:noise
      const threshold=Math.max(.006,Math.min(.12,floor*1.7),peak*.12)
-     if(level>threshold){heard++;last=now}
+     const fresh=mic.voice!=null&&now-mic.updated<400
+     if(fresh ? mic.voice>=.4 : level>threshold){heard++;last=now}
      if(now-start>=9000||(buffered||heard>=3?now-last>1100:now-start>4500))finish()
     },80)
    }catch{end('Could not record. Try Record voice.')}
@@ -324,8 +325,15 @@ async function startHandsFree(){
    script.onerror=()=>reject(Error('Wake detection unavailable. Try Record voice.'));document.head.append(script)
   })
   if(!active())return
+  const detector=localSpeechDetector(cancel.signal,probability=>{
+   if(!active())return
+   mic.voice=probability
+   mic.updated=performance.now()
+   bar.dataset.detector=probability===null?'volume':'silero'
+  }).catch(()=>null)
   const model=await englishModel()
   if(!active())return
+  detector.then(feed=>{mic.feed=feed})
   set('loading','Allow microphone access…')
   stream=await navigator.mediaDevices.getUserMedia({audio:{...preferredMic(),channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
   if(!active()){stream.getTracks().forEach(t=>t.stop());return}
@@ -337,6 +345,7 @@ async function startHandsFree(){
    const data=e.inputBuffer.getChannelData(0)
    let sum=0
    for(const x of data)sum+=x*x
+   if(phase==='ready'||phase==='record')mic.feed?.(data)
    mic.rms=Math.sqrt(sum/data.length);meter.value=Math.min(1,mic.rms*15)
    if(phase==='ready'){
     if(mic.rms<noise*2)noise=.96*noise+.04*mic.rms
@@ -351,4 +360,39 @@ async function startHandsFree(){
   timer=setTimeout(()=>end('No wake phrase detected. Tap Hey DS and try Speak now.'),15000)
   arm()
  }catch(e){end(e.name==='NotAllowedError'?'Allow microphone access in site settings.':e.message)}
+}
+
+// Silero v5 expects 32 ms at 16 kHz plus 4 ms of preceding audio.
+async function localSpeechDetector(signal,report){
+ const ort=await import('/silero/ort.wasm.min.mjs')
+ ort.env.wasm.numThreads=1
+ const session=await ort.InferenceSession.create('/silero/silero_vad_v5.onnx',{executionProviders:['wasm']})
+ const sr=new ort.Tensor('int64',BigInt64Array.of(16000n),[])
+ let state=new ort.Tensor('float32',new Float32Array(256),[2,1,128])
+ const frame=new Float32Array(576)
+ let busy=false,closed=false
+ function close(){
+  if(closed)return
+  closed=true
+  if(!busy)session.release()
+ }
+ if(signal.aborted){close();return}
+ signal.addEventListener('abort',close,{once:true})
+ return async samples=>{
+  if(closed||busy)return
+  busy=true
+  const audio=samples.slice()
+  try{
+   let probability=0
+   for(let i=0;i<audio.length&&!closed;i+=512){
+    frame.set(audio.subarray(i,i+512),64)
+    const out=await session.run({sr,state,input:new ort.Tensor('float32',frame,[1,576])})
+    state=out.stateN
+    probability=Math.max(probability,out.output.data[0])
+    frame.copyWithin(0,512)
+   }
+   if(!closed)report(probability)
+  }catch{close();report(null)}
+  finally{busy=false;if(closed)session.release()}
+ }
 }
