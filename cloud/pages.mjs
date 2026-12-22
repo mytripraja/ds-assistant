@@ -127,14 +127,14 @@ async function handleMeta(action,req,env,session){
   return reply({url:'https://www.facebook.com/v25.0/dialog/oauth?'+new URLSearchParams({client_id,config_id,state,response_type:'code',redirect_uri:callback})})
  }
  try{
-  const options={redirect:'error',signal:AbortSignal.timeout(15000)}
+  const options={redirect:'manual',signal:AbortSignal.timeout(15000)}
   if(action==='finish'){
    const {state,code}=await req.json()
    if(!state||state!==await read('state')||typeof code!=='string'||!code||code.length>8192)return fail('Login expired. Connect Meta again.',403)
    set('state','',0)
    const r=await fetch(graph+'oauth/access_token',{...options,method:'POST',body:new URLSearchParams({client_id,client_secret:secret,code,redirect_uri:callback})})
-   const v=await r.json()
-   if(!r.ok||!v.access_token)return fail('Meta declined login. Check the app secret and redirect URI, then reconnect.',502)
+   const v=await r.json().catch(()=>null)
+   if(!r.ok||!v?.access_token)return fail('Meta declined login. Check the app secret and redirect URI, then reconnect.',502)
    await save('grant',v.access_token,Math.min(3600,v.expires_in||3600))
    return reply({ok:true})
   }
@@ -157,5 +157,5 @@ async function handleMeta(action,req,env,session){
   const page=env.META_PAGE_ID?pages.data.find(p=>p.id===env.META_PAGE_ID):pages.data.length===1&&!pages.paging?.next?pages.data[0]:null
   if(!page?.access_token)return fail('Share one Facebook Page with messaging access or set META_PAGE_ID for a shared Page.')
   return servicePreview(action,{META_PAGE_ID:page.id,META_PAGE_TOKEN:page.access_token})
- }catch{return fail(ads?'Check ads_read and ad account access in Meta.':'Meta request failed. Check business permissions and reconnect.',502)}
+ }catch{return fail(action==='finish'?'DS could not finish the Meta login exchange. Return to Connections and start a fresh login.':ads?'Check ads_read and ad account access in Meta.':'Meta request failed. Check business permissions and reconnect.',502)}
 }
