@@ -403,7 +403,7 @@ async function captureClip(testOnly=false){
      const result=await response.json()
      if(!valid())return
      if(!response.ok||!result.text)throw Error(result.error||'Try recording again.')
-     field.value=[field.value.trim(),result.text].filter(Boolean).join(' ')
+     field.value=[field.value.trim(),cleanVoiceGreeting(result.text)].filter(Boolean).join(' ')
      mic.abort();bar.textContent='Transcript ready. Audio cleared.';reviewDictation(field)
     }catch(e){if(valid()){mic.abort();bar.textContent=e.message}}
    })
@@ -695,4 +695,9 @@ async function chooseMic(){
   menu.onchange=()=>{sessionStorage.dsMic=menu.value;voiceStatus('Microphone preference set for this tab.')}
   box.replaceChildren(menu)
  }catch{voiceStatus('Allow microphone access in browser settings, then retry.')}
+}
+
+// Only repair a misheard greeting in a DS microphone check. Preserve names in other requests.
+function cleanVoiceGreeting(text){
+ return text.trim().replace(/^(hey[,\s]+d[. ]*s[.,! ]+)a\s+(?:wario|vario)[.,!? ]+(?=can you hear me[?.! ]*$)/i,'$1how are you? ')
 }

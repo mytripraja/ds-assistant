@@ -240,7 +240,7 @@ async function startHandsFree(){
   set('thinking','Microphone off · Transcribing…')
   try{
    const raw=(await request('speech',blob,{'X-DS-Language':lang})).text?.trim()||''
-   const text=raw.replace(/^(?:hey|hi|okay|ok)[, ]+(?:d[. ]*s|dee (?:ess|es))\b[,.!? ]*/i,'').trim()
+   const text=cleanVoiceGreeting(raw).replace(/^(?:hey|hi|okay|ok)[, ]+(?:d[. ]*s|dee (?:ess|es))\b[,.!? ]*/i,'').trim()
    if(!active())return
    if(!text||/^eds[, .]+[a-z]+[.!?]?$/i.test(text)||/^[a-z]\s+\d+\s+[a-z]\s+\w+[.?!]?$/i.test(text)){
     const retry='I didn’t catch that. Please repeat your question.'
