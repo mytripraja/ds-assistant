@@ -10,3 +10,11 @@ await cp('speech-assets','.web/voice-v1',{recursive:true})
 const shell=await readFile('dist/index.html','utf8')
 await writeFile('.web/index.html',shell.replace(/<script src=(?:vosk|engine)\.js><\/script>/g,''))
 await import('./public.mjs')
+
+// Refresh cached connection controls whenever their source changes.
+import {createHash} from 'node:crypto'
+const revision=createHash('sha256').update(await readFile('.web/services.js')).digest('hex').slice(0,16)
+for(const file of ['.web/index.html','.web/sw.js']){
+ const source=await readFile(file,'utf8')
+ await writeFile(file,source.replace('services.js','services.js?v='+revision).replace(/ds-shell-v(\d+)/,'ds-shell-v$1-'+revision))
+}

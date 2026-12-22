@@ -58,3 +58,7 @@ for(const [code,match] of [[190,/Token rejected/],[100,/Phone Number ID/],[10,/p
 }
 metaResponse=Response.json({display_phone_number:'123'})
 assert.deepEqual(await (await whatsapp()).json(),{rows:['123']})
+metaResponse=new Response('unreadable')
+assert.match((await (await whatsapp()).json()).error,/invalid data/)
+metaResponse=new Response(null,{status:302})
+assert.match((await (await whatsapp()).json()).error,/redirected/)

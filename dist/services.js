@@ -119,7 +119,15 @@ async function useService(name){
    task.onclick=()=>{go('Tasks');const f=$('form[data-kind=Task] [name=title]');if(f){f.value=row;f.focus()}}
    out.append(task)
   }
- }catch(err){out.textContent=err.message}
+ }catch(err){
+  out.textContent=err.message
+  if(err.status===403&&['Facebook','Instagram','MetaAds'].includes(name)){
+   const login=document.createElement('button')
+   login.textContent='Connect Meta'
+   login.onclick=()=>metaLogin(true)
+   out.append(login)
+  }
+ }
 }
 
 function simpleChat(){
