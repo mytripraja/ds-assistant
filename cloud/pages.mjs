@@ -20,6 +20,7 @@ export default {
   for(const name of ['X-DS','X-DS-Language','Authorization','Content-Type']){
    if(request.headers.has(name))headers.set(name,request.headers.get(name))
   }
+  if(pathname==='/api/speech')headers.set('X-DS-Language','en')
   const saved=request.headers.get('Cookie')?.match(/(?:^|; *)__Host-ds=([A-Za-z0-9_.-]+)(?:;|$)/)?.[1]
   if(!session&&saved&&!headers.has('Authorization'))headers.set('Authorization','Bearer '+saved)
   const token=headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1]

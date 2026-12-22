@@ -13,7 +13,11 @@ with sync_playwright() as p:
  t=b.new_page()
  t.on('pageerror',lambda x:print('error',x))
  t.on('dialog',lambda x:x.accept())
- t.route('**/api/speech',lambda r:r.fulfill(json={'text':'Hey DS, how are you?'}))
+ def speech(r):
+  assert r.request.headers['x-ds-language']=='en'
+  assert t.evaluate('track.readyState')=='ended'
+  r.fulfill(json={'text':'Hey DS, how are you?'})
+ t.route('**/api/speech',speech)
  t.route('**/api/chat',lambda r:r.fulfill(json={'answer':'Fine'}))
  t.route('**/fixture',lambda r:r.fulfill(content_type='text/html;charset=utf-8',body='<main></main>'));t.goto('http://127.0.0.1:%s/fixture'%srv.server_port)
  t.set_content("""<main><div id=history></div><div id=clipBar></div><textarea id=chatInput></textarea><select id=speechLang><option>auto</option></select><button onclick="startHandsFree()">Start</button></main><script>let locked=false,page='Chat',chatBusy=false,provider='Groq',googleOK=true,listener,turns=[];const $=s=>document.querySelector(s);function stopAudio(){listener?.abort()}</script>""")
@@ -25,6 +29,6 @@ with sync_playwright() as p:
   print(t.inner_text('body'))
   t.wait_for_function("document.body.innerText.includes('Fine')",timeout=14000)
   assert t.locator('#history .user p').inner_text()=='how are you?'
-  t.get_by_text('Stop listening').click()
+  t.wait_for_timeout(1000)
   assert t.evaluate('track.readyState')=='ended'
  finally:print(t.inner_text('body'))

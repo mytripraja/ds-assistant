@@ -357,14 +357,14 @@ function recordingControls(){
 async function captureClip(testOnly=false){
  if(locked||chatBusy||document.hidden)return
  stopAudio()
- const bar=$('#clipBar'),field=$('#chatInput'),lang=$('#speechLang').value
+ const bar=$('#clipBar'),field=$('#chatInput'),lang='en'
  if(!testOnly&&!googleOK){bar.textContent='Sign in with Google first.';return}
  bar.scrollIntoView?.({block:'center'})
  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'].find(m=>window.MediaRecorder?.isTypeSupported(m))
  if(!mime){bar.textContent='Recording unavailable. Try Edge or Chrome.';return}
- let stream,rec,url,timer,done=false
+ let stream,rec,url,timer,monitor,analysis,done=false
  const chunks=[],controller=new AbortController()
- function release(){clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop())}
+ function release(){clearTimeout(timer);clearInterval(monitor);analysis?.close();analysis=null;stream?.getTracks().forEach(t=>t.stop())}
  const mic=listener={clip:true,abort(){
   done=true;release();controller.abort()
   if(rec?.state==='recording')rec.stop()
@@ -414,6 +414,23 @@ async function captureClip(testOnly=false){
   bar.textContent=testOnly?'Speak for five seconds. Nothing is uploaded. ':'● Recording locally… '
   control('Stop and review',finish);control('Cancel',()=>mic.abort())
   timer=setTimeout(finish,testOnly?5000:30000)
+  if(!testOnly&&window.AudioContext){
+   analysis=new AudioContext()
+   const analyser=analysis.createAnalyser(),samples=new Float32Array(analyser.fftSize)
+   analysis.createMediaStreamSource(stream).connect(analyser)
+   let last=0,heard=0,peak=0
+   const levels=[]
+   monitor=setInterval(()=>{
+    analyser.getFloatTimeDomainData(samples)
+    const level=Math.sqrt(samples.reduce((n,x)=>n+x*x,0)/samples.length)
+    levels.push(level)
+    if(levels.length>16)levels.shift()
+    peak=Math.max(level,peak*.97)
+    const floor=levels.length>=10?[...levels].sort((a,b)=>a-b)[2]:.004
+    if(level>Math.max(.006,floor*1.7,peak*.12)){heard++;last=performance.now()}
+    if(heard>=3&&performance.now()-last>1300)finish()
+   },80)
+  }
  }catch{mic.abort();bar.textContent='Could not record. Check your microphone permission and input device.'}
 }
 

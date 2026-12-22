@@ -137,7 +137,7 @@ function simpleChat(){
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk><div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
  '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
- '<div class=chatOptions><small>Hey DS listens while Chat is visible. Record voice lets you review first.</small><details><summary>Voice and account</summary>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve transcription by Groq.</p><select id=speechLang aria-label="Voice language" onchange="localStorage.dsClipLang=this.value">'+[['auto','Mixed / Tanglish'],['ta','Tamil'],['en','English']].map(([k,v])=>'<option value="'+k+'" '+((localStorage.dsClipLang||'en')===k?'selected':'')+'>'+v+'</option>').join('')+'</select>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details></div></section>'
+ '<div class=chatOptions><small>Hey DS answers one English question. Record voice creates a draft.</small><details><summary>Voice and account</summary>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve transcription by Groq.</p><input type=hidden id=speechLang value=en><small>Voice language · English</small>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details></div></section>'
 }
 function fillQuestion(s){
  const field=$('#chatInput')
@@ -177,12 +177,12 @@ async function metaLogin(connect){
 // Foreground voice Q&A only. Never run spoken text through action handlers.
 async function startHandsFree(){
  if(locked||document.hidden||page!=='Chat'||chatBusy)return
- const bar=$('#clipBar'),field=$('#chatInput'),lang=$('#speechLang').value,ai=provider
+ const bar=$('#clipBar'),field=$('#chatInput'),lang='en',ai=provider
  if(!googleOK){bar.textContent='Sign in under Voice and account first.';return}
  if(field.value.trim()){bar.textContent='Send or clear your draft first.';return}
  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>window.MediaRecorder?.isTypeSupported(m))
  if(!mime||!window.AudioContext||!navigator.mediaDevices?.getUserMedia){bar.textContent='Try Chrome or Edge with microphone access.';return}
- if(!confirm('Enable Hey DS for 5 minutes while Chat stays visible? Wake detection runs on this device (about 40 MB on first use). After wake detection, audio including up to 2 seconds before detection goes to Groq for transcription and the question goes to '+ai+' automatically. Nearby voices can trigger it. Answers play aloud using your browser’s voice service. Stop anytime.'))return
+ if(!confirm('Listen for one English question? The microphone stops automatically. Wake detection runs on this device (about 40 MB on first use). After wake detection, audio including up to 2 seconds before detection goes to Groq for transcription and the question goes to '+ai+' automatically. Nearby voices can trigger it. Answers play aloud using your browser’s voice service. Stop anytime.'))return
  stopAudio()
  let wakeModel,delayed,ctx,stream,node,rec,decoder,source,timer,tick,phase='loading',noise=.003,utterance
  const cancel=new AbortController()
@@ -207,7 +207,7 @@ async function startHandsFree(){
  control('Stop listening',()=>mic.abort())
  field.disabled=true
  function set(next,text){phase=next;status.textContent=text+' ';tap.disabled=next!=='ready'}
- function wait(note=''){
+ function arm(){
   if(!active())return
   decoder?.remove()
   decoder=new wakeModel.KaldiRecognizer(ctx.sampleRate,JSON.stringify(['hey d s','hey dee ess','hey dee es','okay d s','[unk]']))
@@ -219,7 +219,7 @@ async function startHandsFree(){
   decoder.on('partialresult',e=>trigger(e.result?.partial))
   decoder.on('result',e=>trigger(e.result?.text))
   stream.getAudioTracks()[0].enabled=true
-  set('ready',note+'Say “Hey DS, how are you?” in one go.')
+  set('ready','Say “Hey DS, how are you?” in one go.')
  }
  function add(role,content){
   turns.push({role,content,...(role==='assistant'?{source:ai}:{})})
@@ -236,60 +236,81 @@ async function startHandsFree(){
  }
  async function answer(blob){
   if(!active())return
-  set('thinking','Transcribing…')
+  timer=setTimeout(()=>end('Voice request timed out. Please try again.'),45000)
+  set('thinking','Microphone off · Transcribing…')
   try{
    const raw=(await request('speech',blob,{'X-DS-Language':lang})).text?.trim()||''
    const text=raw.replace(/^(?:hey|hi|okay|ok)[, ]+(?:d[. ]*s|dee (?:ess|es))\b[,.!? ]*/i,'').trim()
    if(!active())return
-   if(!text||/^[a-z]\s+\d+\s+[a-z]\s+\w+[.?!]?$/i.test(text)){
+   if(!text||/^eds[, .]+[a-z]+[.!?]?$/i.test(text)||/^[a-z]\s+\d+\s+[a-z]\s+\w+[.?!]?$/i.test(text)){
     const retry='I didn’t catch that. Please repeat your question.'
     if(window.speechSynthesis){
      set('reply',retry)
-     const prompt=new SpeechSynthesisUtterance(retry)
-     prompt.onend=prompt.onerror=()=>wait(retry+' ')
+     const prompt=new SpeechSynthesisUtterance(retry);prompt.lang='en-IN'
+     prompt.onend=prompt.onerror=()=>end(retry+' ')
      speechSynthesis.speak(prompt)
-    }else wait(retry+' ')
+    }else end(retry+' ')
     return
    }
    add('user',text);set('thinking','Thinking…')
-   const reply=(await request('chat',JSON.stringify({provider:ai,message:"Spoken question. Answer briefly in the speaker’s language. If unclear, ask for clarification without guessing. "+text}),{'Content-Type':'application/json'})).answer?.trim()
+   const reply=(await request('chat',JSON.stringify({provider:ai,message:"Spoken question. Answer briefly in English only. If unclear, ask for clarification without guessing. "+text}),{'Content-Type':'application/json'})).answer?.trim()
    if(!active())return
    if(!reply)throw Error('No reply received.')
-   add('assistant',reply)
-   if(!window.speechSynthesis)return wait('Speech playback unavailable. ')
+   clearTimeout(timer);add('assistant',reply)
+   if(!window.speechSynthesis)return end('Speech playback unavailable. ')
    set('reply','Reading aloud…')
    utterance=new SpeechSynthesisUtterance(reply)
-   utterance.lang=/[஀-௿]/.test(reply)?'ta-IN':'en-IN'
+   utterance.lang='en-IN'
    const voice=speechSynthesis.getVoices().find(v=>v.localService&&v.lang===utterance.lang)
    if(voice)utterance.voice=voice
-   utterance.onend=()=>wait()
-   utterance.onerror=()=>wait('Playback unavailable. ')
+   utterance.onend=()=>end('Microphone off. Tap Hey DS for another question.')
+   utterance.onerror=()=>end('Playback unavailable. ')
    speechSynthesis.speak(utterance)
-  }catch(e){if(active()){if(/No clear speech|No audio detected/.test(e.message))wait('Please repeat. ');else end(e.message)}}
+  }catch(e){if(active()){if(/No clear speech|No audio detected/.test(e.message))end('Please repeat. ');else end(e.message)}}
  }
  function wake(automatic=false){
   if(!active()||phase!=='ready')return
+  clearTimeout(timer)
   const buffered=automatic===true
   decoder.remove();decoder=null
    try{
     set('record','Listening… Pause when finished.')
-    const chunks=[],start=performance.now(),threshold=Math.max(.007,Math.min(.045,noise*2.6))
-    let heard=0,last=start
+    const chunks=[],start=performance.now(),levels=[]
+    let heard=0,last=start,peak=0
     rec=new MediaRecorder(buffered?delayed.stream:stream,{mimeType:mime})
     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
     rec.onerror=()=>end('Microphone recording failed.')
     rec.onstop=()=>{
+     clearInterval(tick)
+     stream.getTracks().forEach(t=>t.stop())
+     delayed.stream.getTracks().forEach(t=>t.stop())
+     node.disconnect();source.disconnect();ctx.suspend()
      if(!active())return
-     if(!buffered&&heard<3)return wait('No speech detected. ')
+     if(!buffered&&heard<3)return end('No speech detected. ')
      answer(new Blob(chunks,{type:mime}))
     }
+    function finish(){
+     if(phase!=='record')return
+     clearInterval(tick)
+     set('finish','Microphone off · finishing clip…')
+     stream.getTracks().forEach(t=>t.stop())
+     if(buffered){
+      // Let the audio already in the delay line reach the recorder.
+      timer=setTimeout(()=>{if(active()&&rec.state==='recording')rec.stop()},2050)
+     }else if(rec.state==='recording')rec.stop()
+    }
+    tap.disabled=false;tap.textContent='Answer now';tap.onclick=finish
     rec.start()
     tick=setInterval(()=>{
      const now=performance.now()
-     if(mic.rms>threshold){heard++;last=now}
-     if(now-start>=29000||(buffered?now-last>2650:heard>=3?now-last>1450:now-start>6500)){
-      clearInterval(tick);stream.getAudioTracks()[0].enabled=false;rec.stop()
-     }
+     const level=mic.rms||0
+     levels.push(level)
+     if(levels.length>16)levels.shift()
+     peak=Math.max(level,peak*.97)
+     const floor=levels.length>=10?[...levels].sort((a,b)=>a-b)[2]:noise
+     const threshold=Math.max(.006,Math.min(.12,floor*1.7),peak*.12)
+     if(level>threshold){heard++;last=now}
+     if(now-start>=9000||(buffered||heard>=3?now-last>1100:now-start>4500))finish()
     },80)
    }catch{end('Could not record. Try Record voice.')}
 
@@ -327,7 +348,7 @@ async function startHandsFree(){
   const delay=ctx.createDelay(3);delay.delayTime.value=2
   delayed=ctx.createMediaStreamDestination()
   source.connect(delay);delay.connect(delayed)
-  timer=setTimeout(()=>end('Five minutes ended. Tap Hey DS to restart.'),300000)
-  wait()
+  timer=setTimeout(()=>end('No wake phrase detected. Tap Hey DS and try Speak now.'),15000)
+  arm()
  }catch(e){end(e.name==='NotAllowedError'?'Allow microphone access in site settings.':e.message)}
 }
