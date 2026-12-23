@@ -50,8 +50,9 @@ function markChanges(){
 let phrasePairs=[]
 function localSnapshot(){
  const value=deviceSnapshot()
- if(!phrasePairs.length)return value
- return {...(Array.isArray(value)?{records:value}:value),phrasePairs}
+ const chat=cloudMode&&typeof turns!=="undefined"?turns:[]
+ if(!phrasePairs.length&&!chat.length)return value
+ return {...(Array.isArray(value)?{records:value}:value),phrasePairs,chat}
 }
 function deviceSnapshot(){
  if(!hosted||(!canCloud()&&!Object.keys(clocks).length))return data
@@ -59,6 +60,7 @@ function deviceSnapshot(){
  return {records:data,clocks}
 }
 function openSnapshot(v,base){
+ if(cloudMode&&typeof turns!=="undefined")turns=Array.isArray(v.chat)?v.chat:[]
  phrasePairs=v.phrasePairs||[];syncRoot=base;clocks=v.clocks||{}
  data=Array.isArray(v)?v:v.records
  previous=snapshotMap(data)
@@ -176,8 +178,15 @@ async function sendCloud(message,selected=provider,spoken=false){
  const prior=turns.at(-2)
  const include=prior?.source===selected&&prior.role==='assistant'&&$('#includeReply')?.checked
  if(include){
-  message='Previous answer: '+prior.content+'\nFollow-up: '+message
-  if(new TextEncoder().encode(message).length>1200)return alert('This answer is too long to include. Uncheck the box and quote the part you need.')
+  let history=''
+  for(let i=turns.length-2;i>=1&&i>=turns.length-6;i-=2){
+   const reply=turns[i],question=turns[i-1]
+   if(reply.source!==selected||question.role!=='user')break
+   const pair='You: '+question.content+'\nDS: '+reply.content+'\n'
+   if(new TextEncoder().encode(pair+history+message).length>1150)break
+   history=pair+history
+  }
+  if(history)message=history+'Follow-up: '+message
  }
  let ready=false
  try{ready=(await api('status')).ai}catch{}
@@ -188,7 +197,7 @@ async function sendCloud(message,selected=provider,spoken=false){
   }
   return
  }
- if(locked||!confirm((include?'Send this answer and follow-up to ':'Send only this message to ')+selected+'? Check for private details.\n\n'+message))return
+ if(locked||!confirm((include?'Send the text below to ':'Send only this message to ')+selected+'? Check for private details.\n\n'+message))return
  chatBusy=true;updateChat()
  try{
   const instruction='Reply in English only. '

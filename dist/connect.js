@@ -98,14 +98,15 @@ function chatKey(e){
  }
 }
 function clearBrain(){
- if(chatBusy)return
- turns=[];pendingPurchase=null;stopAudio();render()
+ if(chatBusy||!confirm("Clear chat history on this device? Saved tasks will stay."))return
+ turns=[];persist();pendingPurchase=null;stopAudio();render()
 }
 function readLast(){
  let t=turns.at(-1)
  if(t?.role==='assistant')speak(t.content)
 }
 function updateChat(){
+ if(!locked&&!chatBusy&&cloudMode&&typeof persist==="function")persist()
  if(locked||page!=='Chat')return
  render()
  const field=$('#chatInput')
@@ -172,7 +173,7 @@ async function askBrain(spoken=false){
  turns.push({role:'user',content:s})
  const previousWrite=queue,previousFirst=data[0]
  const input=s.replace(/^[“”"‘’']+|[“”"‘’']+$/g,'').trim().replace(/\s+/g,' ')
- const context=taskConversation(input)
+ const context=workChat(input)||taskConversation(input)
  let task=context.task
  let answer=context.answer||(context.updated?taskSentence(task):personalAction(input))
  if(!task&&answer?.startsWith('Already in Tasks'))task=group('Task').find(x=>answer.includes('“'+x.title+'” for '+x.date)&&!x.done)
@@ -183,6 +184,8 @@ async function askBrain(spoken=false){
   try{
    if(!await queue){
     if(context.updated)task.time=''
+    if(context.restore)data=data.map(x=>x===task?context.restore:x)
+    context.work=null
     task=null
     if(created)data=data.filter(x=>x.id!==created.id)
     answer='Save failed. Check storage and close other DS tabs before retrying.'
@@ -198,12 +201,12 @@ async function askBrain(spoken=false){
  if(reviewTask)answer='What should I put on your schedule? Tell me the task and day, or choose Review task to edit the details.'
  if(task){
   if(!context.answer)answer=taskSentence(task)
-  if(!task.time)answer+=' What time should I remind you about “'+task.title.replace(/[.!?]+$/,'')+'”?'
+  if(task.date&&!task.time)answer+=' What time should I remind you about “'+task.title.replace(/[.!?]+$/,'')+'”?'
   else if(!context.answer)answer+=' I’ve set the time in DS. Add it to Google Calendar for a reminder even when DS is closed.'
  }
  if(answer){
-  turns.push({role:'assistant',content:answer,reviewTask,taskId:task?.id,pendingTask:task&&!task.time?task.id:null,savedTask:!!task||/^(Saved in Tasks|Task saved|Already in Tasks)/.test(answer)})
-  turns=turns.slice(-10)
+  turns.push({role:'assistant',content:answer,reviewTask,work:context.work,taskId:task?.id,pendingTask:task?.date&&!task.time?task.id:null,savedTask:!!task||/^(Saved in Tasks|Task saved|Already in Tasks)/.test(answer)})
+  if(!cloudMode)turns=turns.slice(-10)
   updateChat()
   if(autoRead||spoken)speak(answer)
   return
@@ -225,7 +228,7 @@ async function askBrain(spoken=false){
   }})
   if(locked)return
   turns.push({role:'assistant',content:result.trim()||'The offline model returned an empty reply. Try rephrasing.'})
-  turns=turns.slice(-10)
+  if(!cloudMode)turns=turns.slice(-10)
   chatStatus='Offline model ready'
   if(page==='Chat'&&(spoken||autoRead))readLast()
  }catch{chatStatus='Could not generate a reply. Try a shorter message.';if(!locked)turns.push({role:'assistant',content:chatStatus})}

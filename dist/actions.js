@@ -511,3 +511,98 @@ function taskConversation(input){
  }
  return {}
 }
+
+// Shared work records appear in Tasks and in the corresponding section.
+const workSections=[
+ ['Domains',/\b(?:domain(?:s)?|go\s*dad+y)\b/i,'domain name, such as example.com'],
+ ['Vehicle',/\b(?:car|vehicle|bike|scooter|truck|motorcycle|van)\b/i,'vehicle name or registration number'],
+ ['Rent',/\brent(?:al)?\b/i,'property or tenant'],
+ ['Solar',/\bsolar\b/i,'plant or site'],
+ ['Billing',/\b(?:billing|invoice|gst)\b/i,'customer or invoice'],
+ ['Accounts',/\b(?:audit|accounting|tax return)\b/i,'account or filing'],
+ ['Expenses',/\b(?:expenses?|reimbursement)\b/i,'expense'],
+ ['Payments',/\b(?:emi|loan|insurance|subscription|payment|bill)\b/i,'bill or policy'],
+ ['Planner',/\b(?:appointment|meeting|event)\b/i,'event or person'],
+ ['Routines',/\broutine\b/i,'routine']
+]
+const workMonths='January February March April May June July August September October November December'.split(' ')
+function workDate(input,base={}){
+ const s=input.toLowerCase().replace(/\b\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?/g,'')
+ const iso=s.match(/\b(20\d\d)-(\d\d)-(\d\d)\b/)
+ const numeric=s.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](20\d\d))?\b/)
+ const rel=readWhen(normalizePlanDate(s)).date
+ if(rel&&!iso)return {date:rel,month:rel.slice(0,7)}
+ const word=s.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/)
+ const m=iso?+iso[2]:numeric?+numeric[2]:word?workMonths.findIndex(v=>v.toLowerCase().startsWith(word[1].slice(0,3)))+1:Number(base.month?.slice(5))
+ if(!m||m>12)return iso||numeric?{invalid:true}:{}
+ const number=word?(s.slice(word.index+word[0].length).match(/^[ ,.-]*(\d{1,2})(?:st|nd|rd|th)?\b/)||s.slice(0,word.index).match(/\b(\d{1,2})(?:st|nd|rd|th)?(?: of)?\s*$/)):s.match(/^(?:on |the |date is )*(\d{1,2})(?:st|nd|rd|th)?[.!]?$/)
+ const d=iso?.[3]||numeric?.[1]||number?.[1]
+ const year=iso?.[1]||numeric?.[3]||s.match(/\b(20\d\d)\b/)?.[1]||(base.month&&m===+base.month.slice(5)?base.month.slice(0,4):'')
+ let y=Number(year||day.slice(0,4))
+ const suffix='-'+String(m).padStart(2,'0')
+ if(!year&&y+suffix<day.slice(0,7))y++
+ const month=y+suffix
+ if(!d)return {month}
+ const date=month+'-'+d.padStart(2,'0')
+ const parsed=new Date(date+'T12:00Z')
+ return isNaN(+parsed)||parsed.toISOString().slice(0,10)!==date?{invalid:true}:{date,month}
+}
+function workLabel(date){
+ return new Date(date+'T12:00').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
+}
+function workChat(input){
+ const lookup=input.match(/^(?:(?:hi|hey)\s+)?(?:show|list|what(?:'s| are| is)?|tell me|when is)\b/i)
+ if(lookup){
+  const target=workSections.find(([,pattern])=>pattern.test(input))
+  if(!target||!(/\b(?:my|work|tasks?|reminders?)\b/i.test(input)))return null
+  const entries=group('Task').filter(x=>x.section===target[0]&&!x.done)
+  return {answer:entries.length?entries.map(x=>x.title+' — '+(x.exactDate?workLabel(x.exactDate):'exact date unknown for '+x.workMonth)+(x.date?' · Reminder '+workLabel(x.date)+(x.time?' at '+x.time:' (time needed)'):' · No reminder yet')).join('\n'):'I couldn’t find open tasks in '+target[0]+'.'}
+ }
+ const prior=turns.at(-2)?.work
+ const section=workSections.find(([,re])=>re.test(input))
+ const action=input.match(/\b(?:renew(?:al|s|ing)?|expir(?:e|es|y|ation)|servic(?:e|ing)|repair|maintenance|insurance|pollution|inspection|due|deadline|follow[- ]?up|remind|schedule)\b/i)
+ const start=section&&action&&!/\b(?:don't|do not|cancel|remove|delete|skip)\b/i.test(input)&&!/^(?:what is a |how (?:do|can)|why |explain|don't |do not )/i.test(input)
+ if(!prior&&!start)return null
+ if(prior&&/^(?:stop|cancel|forget it|never mind|nevermind)$/i.test(input))return {answer:'I’ve stopped this follow-up. Existing records are unchanged.'}
+ if(prior&&!start&&/^(?:show |list |what |add a task|note:|remind me to |i spent )/i.test(input))return null
+ const w=prior&&(!start||section[0]===prior.section)?{...prior}:{section:section[0],subject:input,action:action[0]}
+ const ask=answer=>({answer,work:w})
+ const domain=w.section==='Domains'
+ const noDate=/\b(?:don.?t know|do ?not know|dont know|not sure|unknown|only know|no idea|no exact|only the month)\b/i.test(input)
+ const yes=/^(?:ok(?:ay)?|yes|sure|fine|i want it|please do|that.s fine|yes please)[.!]?$/i.test(input)
+ const name=input.match(/\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b/i)?.[0]
+ if(domain&&name)w.name=name.toLowerCase()
+ if(!domain&&!w.name&&prior&&!yes&&!noDate&&!start&&!workDate(input,w).date){
+  w.name=input.replace(/^(?:it is|it's|my \w+ is|the name is) /i,'').trim()
+ }
+ if(!domain&&!w.name&&w.section==='Vehicle')w.name=input.match(/\b[A-Z]{2}[- ]?\d{1,2}[- ]?[A-Z]{1,3}[- ]?\d{4}\b/i)?.[0]
+ const parsed=workDate(input,w)
+ if(parsed.invalid)return ask('That date isn’t valid. Which date should I use?')
+ if(parsed.month&&!w.proposed)w.month=parsed.month
+ if(parsed.date&&!w.proposed)w.exact=parsed.date
+ if(noDate)w.unsure=true
+ const month=w.month&&workMonths[Number(w.month.slice(5))-1]+' '+w.month.slice(0,4)
+ if(!w.name)return ask('What’s the '+workSections.find(x=>x[0]===w.section)[2]+' for '+(month?'the '+month+' ':'this ')+(domain?'renewal':w.action)+'?')
+ if(!w.month)return ask('When is '+w.name+' due? A month is enough if you don’t know the date.')
+ if(!w.exact&&!w.unsure&&!w.proposed)return ask('What’s the exact date in '+month+' for '+w.name+'? If you only know the month, say “I don’t know”.')
+ const list=group('Task')
+ const workKey=[w.section,w.name.toLowerCase(),w.month,domain?'renewal':w.action.toLowerCase()].join('|')
+ const existing=list.find(x=>x.workKey===workKey&&!x.done)
+ const reminder=w.proposed?(yes?w.proposed:parsed.date):w.exact
+ if(w.proposed&&!reminder)return ask('Should I remind you on '+workLabel(w.proposed)+'? Say yes or give another date.')
+ if(reminder&&reminder<day)return ask('That date has passed. Which upcoming date should I use?')
+ if(existing&&existing.date&&!w.proposed)return {answer:'You already have “'+existing.title+'” in '+w.section+' and Tasks for '+existing.date+'.',task:existing}
+ const provider=/go\s*dad+y/i.test(w.subject)?'GoDaddy':''
+ const title=domain?'Renew '+w.name+(provider?' at '+provider:''):w.name+' · '+w.subject
+ const record={kind:'Task',id:existing?.id||crypto.randomUUID(),section:w.section,workKey,title,workMonth:w.month,exactDate:w.exact||'',provider,date:reminder||'',time:readWhen(input).time||readWhen(w.subject).time||''}
+ if(!reminder)record.time=''
+ if(existing)data=data.map(x=>x===existing?record:x)
+ else data.unshift(record)
+ save()
+ const context={task:record,restore:existing}
+ if(!reminder){
+  w.proposed=w.month+'-01'<day?day:w.month+'-01'
+  return {...context,...ask('I saved '+w.name+' in '+w.section+' and Tasks for '+month+'. The exact date is still unknown. Should I remind you on '+workLabel(w.proposed)+', or would you prefer another date?')}
+ }
+ return {...context,answer:'I saved “'+title+'” in '+w.section+' and Tasks. '+(w.exact?'Due ':'Reminder only, exact date unknown · ')+workLabel(reminder)+(record.time?' at '+record.time:'')+'.'}
+}

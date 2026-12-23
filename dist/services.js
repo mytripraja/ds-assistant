@@ -133,8 +133,8 @@ async function useService(name){
 
 function simpleChat(){
  const last=turns.at(-1)
- const context=last?.role==='assistant'&&last.source===provider?'<label class=includeReply><input type=checkbox id=includeReply> Include the last answer in my next question</label>':''
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const context=last?.role==='assistant'&&last.source===provider?'<label class=includeReply><input type=checkbox id=includeReply checked> Include recent chat with this provider (preview before sending)</label>':''
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk><div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
  '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
@@ -224,6 +224,7 @@ async function startHandsFree(){
  }
  function add(role,content){
   turns.push({role,content,...(role==='assistant'?{source:ai}:{})})
+  if(!locked&&typeof persist==='function')persist()
   const history=$('#history'),row=document.createElement('article'),title=document.createElement('b'),p=document.createElement('p')
   history.querySelector('.intro')?.remove()
   row.className=role;title.textContent=role==='user'?'You':'DS';p.textContent=content
@@ -502,4 +503,13 @@ async function cancelSocial(btn){
   await api('social','POST',{action:'cancel',id:x.remote})
   if(!locked){x.cancelled=true;save()}
  }catch(e){alert(e.message)}finally{btn.disabled=false}
+}
+
+function resumeWork(index){
+ const turn=turns[index]
+ if(locked||chatBusy||!turn?.work)return
+ const task=turn.taskId&&data.find(x=>x.id===turn.taskId)
+ if(turn.taskId&&(!task||task.done||task.date))return alert('This task was already scheduled, completed or removed. Check Tasks for the latest details.')
+ turns.push({role:'user',content:'Continue with '+turn.work.subject},{role:'assistant',content:turn.content,work:turn.work,taskId:turn.taskId})
+ updateChat()
 }
