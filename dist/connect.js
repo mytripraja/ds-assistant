@@ -180,8 +180,11 @@ async function askBrain(spoken=false){
  if(!answer&&/\b(tasks?|reminders?|to.do list)\b/i.test(s)&&/\b(add|create|save|set|schedule|delete|move|update|reschedule|remove|mark)\b/i.test(s)){
   answer='No task changed. Try “Add a task to visit the office tomorrow” or open Tasks to edit an entry.'
  }
+ const reviewTask=!answer&&(/\b(?:tasks?|reminders?|to[- ]do list)\b/i.test(s)||
+  (/\b(?:today|tomorrow)\b/i.test(normalizePlanDate(s))&&/\b(?:i|i'll|my|add|schedule|remind|visit|go to|meeting|call)\b/i.test(s)))
+ if(reviewTask)answer='Nothing saved yet. Review the task title and date, then choose Add task.'
  if(answer){
-  turns.push({role:'assistant',content:answer})
+  turns.push({role:'assistant',content:answer,reviewTask,savedTask:/^(Saved in Tasks|Task saved|Already in Tasks)/.test(answer)})
   turns=turns.slice(-10)
   updateChat()
   if(autoRead||spoken)speak(answer)

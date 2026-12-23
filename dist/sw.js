@@ -10,6 +10,10 @@ self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise
 self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET')return
  if(e.request.url.startsWith(new URL('./voice-v1/',self.location).href)){e.respondWith(caches.open('whisper-base-v1').then(async c=>(await c.match(e.request))||fetch(e.request)));return}
+ if(e.request.mode==='navigate'&&new URL(e.request.url).pathname==='/'){
+  e.respondWith(fetch(e.request,{cache:'no-cache'}).catch(async()=> (await caches.open(shell)).match('./')))
+  return
+ }
  const matches=p=>new URL(p,self.location).href===e.request.url
  const name=assets.some(matches)?shell:optional.some(matches)?extras:null
  if(name)e.respondWith((async()=>{

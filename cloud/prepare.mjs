@@ -13,13 +13,14 @@ await import('./public.mjs')
 
 // Refresh cached connection controls whenever their source changes.
 import {createHash} from 'node:crypto'
-const scripts=['services.js','laptop.js','actions.js','cloud.js','connect.js','vault.js']
+const scripts=['services.js','laptop.js','actions.js','cloud.js','connect.js','vault.js','app.js']
 const hash=createHash('sha256')
 for(const script of scripts)hash.update(await readFile('.web/'+script))
 const revision=hash.digest('hex').slice(0,16)
+for(const name of scripts)await cp('.web/'+name,'.web/'+revision+'-'+name)
 for(const file of ['.web/index.html','.web/sw.js']){
  const source=await readFile(file,'utf8')
- await writeFile(file,scripts.reduce((html,name)=>html.replace(name,name+'?v='+revision),source).replace(/ds-shell-v(\d+)/,'ds-shell-v$1-'+revision))
+ await writeFile(file,scripts.reduce((html,name)=>html.replace(name,revision+'-'+name),source).replace(/ds-shell-v(\d+)/,'ds-shell-v$1-'+revision))
 }
 
 for(const file of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm'])

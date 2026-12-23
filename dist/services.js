@@ -133,10 +133,10 @@ async function useService(name){
 function simpleChat(){
  const last=turns.at(-1)
  const context=last?.role==='assistant'&&last.source===provider?'<label class=includeReply><input type=checkbox id=includeReply> Include the last answer in my next question</label>':''
- const history=turns.map(t=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p></article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?button('View tasks',"go('Tasks')"):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk><div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
- '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
+ '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
  '<div class=chatOptions><small>Hey DS answers one English question. Record voice creates a draft.</small><details><summary>Voice and account</summary>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve transcription by Groq.</p><input type=hidden id=speechLang value=en><small>Voice language · English</small>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details></div></section>'
 }
 function fillQuestion(s){
@@ -395,4 +395,18 @@ async function localSpeechDetector(signal,report){
   }catch{close();report(null)}
   finally{busy=false;if(closed)session.release()}
  }
+}
+
+// Reuse the Tasks editor and its normal save path. Never turn model output into a record.
+function reviewChatTask(index){
+ if(locked||chatBusy)return
+ const text=(index===undefined?$('#chatInput').value:turns[index]?.role==='user'?turns[index].content:'').trim()
+ const normalized=normalizePlanDate(text)
+ const when=readWhen(normalized)
+ go('Tasks')
+ const form=document.querySelector('form[data-kind="Task"]')
+ form.elements.title.value=normalized.replace(/^(?:today|tomorrow)[, ]+/i,'').replace(/^i (?:want|need|have|plan) to /i,'').replace(/\s+(?:today|tomorrow)$/i,'').trim()
+ form.elements.date.value=when.date||day
+ form.elements.time.value=when.time||''
+ form.elements.title.focus()
 }

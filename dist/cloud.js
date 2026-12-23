@@ -151,6 +151,8 @@ async function syncNow(){
     const temp=data.filter(x=>x.expires||x.audio||x.kind==='Note')
     data=[...combined.records,...temp];clocks=combined.clocks;previous=snapshotMap(data)
     persist();syncMeals()
+    // Update incoming tasks without destroying a draft in the editor.
+    if(page==='Tasks'&&$('#taskRows'))$('#taskRows').innerHTML=taskRows()
     if(!document.activeElement?.matches?.('input,textarea,select')&&['Today','Transfer'].includes(page))render()
    }
    savedClocks=JSON.stringify(clocks);lastTag=tag

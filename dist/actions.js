@@ -98,12 +98,22 @@ function deskBasics(input){
  }
 }
 // Resolve schedule questions against the unlocked desk, never a model's memory.
+function normalizePlanDate(input){
+ return input.replace(/\b(?:tom{1,2}or{1,2}ow|tmrw|tmr|tmw|tomoro|tomorroe|tommorow|tommorrow|tomoroww)\b/gi,'tomorrow')
+}
 function scheduleRequest(input){
- const normalized=input.replace(/\b(?:tom{1,2}or{1,2}ow|tmrw|tmr|tomoro)\b/gi,'tomorrow')
+ const normalized=normalizePlanDate(input).replace(/\s+/g,' ').trim()
  const s=normalized.replace(/^(?:hi|hey|hello)[, !]+/i,'').replace(/^(?:please |can you |could you )/i,'').replace(/[.!?]+$/,'').trim()
  const query=s.toLowerCase().replace(/['’]s\b/g,'').replace(/^what (?:is|are) /,'what ')
  const plan=query.match(/^(?:(?:what|whats|show|tell|list|read)(?: me)? )?(?:my |the )?(?:(today|tomorrow) (?:plan|schedule|tasks?|plans|agenda)|(?:plans?|schedule|agenda|tasks?|day)(?: for)? (today|tomorrow))$/)
  if(plan)return briefing((plan[1]||plan[2])==='tomorrow')
+ if(/^(?:what|which|when|show|tell|list|read|do i have|anything|give me)\b/.test(query)&&
+    /\b(?:my tasks?|my plans?|my schedule|my agenda|today|tomorrow)\b/.test(query)&&
+    /\b(?:tasks?|plans?|schedule|agenda|to do|due|planned|scheduled|appointments?)\b/.test(query)&&
+    !/\b(?:yesterday|week|month|next|last|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.test(query)){
+  if(!/\b(today|tomorrow)\b/.test(query))return deskBasics('show my tasks')
+  return briefing(/\btomorrow\b/.test(query))
+ }
  const front=s.match(/^(?:(?:in|for|on) )?(today|tomorrow)(?:['’]s)?[, ]+(?:tasks? (?:add|create)|(?:add|create)(?: a)? task)(?: to)?[: ,]+(.+)$/i)
  const after=s.match(/^(?:add|create)(?: a)? task (?:for |on )?(today|tomorrow)[: ,]+(.+)$/i)
  const tail=s.match(/^add (.+?) to (?:my )?(today|tomorrow)(?:['’]s)? task(?: list|s)?$/i)
