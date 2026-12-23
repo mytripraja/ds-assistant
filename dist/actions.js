@@ -439,6 +439,7 @@ function reminderPlan(today=day,phone=false){
    put(x.id,x.title,first,x.time,x.cycle,'Routine')
    continue
   }
+  if(x.kind==='Task'&&!x.time)continue
   const renewal=x.kind==='Domain'||x.kind==='Insurance'||(x.kind==='Recurring'&&x.category==='Insurance')
   const bill=['Bill','Loan','Recurring','Rent'].includes(x.kind)
   if(!renewal&&!bill&&!['Request','Task','Event','Important'].includes(x.kind))continue
@@ -481,4 +482,32 @@ function reminderPanel(){
 }
 function exportReminders(){
  calendarPack(reminderPlan().filter(x=>x.cycle!=='Once'||x.date>=day))
+}
+
+function taskSentence(x){
+ const when=x.date===day?'Today':x.date===offsetDate(day,1)?'Tomorrow':'On '+x.date
+ return when+(x.time?' at '+x.time:'')+' you plan to '+x.title.replace(/[.!?…””"]+$/,'')+'.'
+}
+function taskConversation(input){
+ const pending=turns.at(-2)?.pendingTask
+ const task=pending&&data.find(x=>x.kind==='Task'&&x.id===pending&&!x.done&&!x.time)
+ if(task){
+  if(/^(skip|no time|all day|later)[.!]?$/i.test(input))return {answer:'I’ll leave it on your list without a reminder.'}
+  const match=input.match(/^(?:(?:please |at |for |set (?:it )?(?:for |at )?|remind me at )*)(\d{1,2})(?:[:.](\d\d))?\s*([ap]\.?m\.?)?[.!]?$/i)
+  if(match){
+   const time=match[3]?readWhen(input).time:match[2]&&+match[1]<24&&+match[2]<60?match[1].padStart(2,'0')+':'+match[2]:''
+   if(!time||new Date(task.date+'T'+time)<=new Date())return {answer:'Which upcoming time should I use? Please include AM or PM.',task}
+   task.time=time
+   save()
+   return {task,updated:true}
+  }
+ }
+ const q=normalizePlanDate(input).toLowerCase()
+ if(/\b(tasks?|plans?|schedule|agenda|planned|to.do list)\b/.test(q)&&/\b(tomorrow|today)\b/.test(q)&&/^(?:(?:hi|hey|hello)(?: ds)?[, ]+)?(?:what|show|tell|list|read|do i have|can you show|which)\b/.test(q)&&!/\b(add|change|move|remove|delete|create|cancel|reschedule|yesterday|next week)\b/.test(q)){
+  const tomorrow=q.includes('tomorrow'),date=tomorrow?offsetDate(day,1):day
+  const entries=group('Task').filter(x=>!x.done&&x.date===date).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'))
+  const extra=/\b(tasks?|to.do list)\b/.test(q)?[]:briefing(tomorrow).split('\n').slice(1).filter(line=>!entries.some(x=>line.endsWith(x.title)))
+  return {answer:[...entries.map(taskSentence),...extra].join('\n')||'You have no open tasks for '+(tomorrow?'tomorrow':'today')+'.',task:entries.find(x=>!x.time)||entries[0]}
+ }
+ return {}
 }

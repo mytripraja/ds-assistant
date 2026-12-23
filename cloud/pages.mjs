@@ -8,13 +8,15 @@ export default {
   const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect)$/)?.[1]
   const routes={'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
   const service=pathname.match(/^\/api\/services\/(WhatsApp|Facebook|Instagram|MetaAds|Notion)$/)?.[1]
+  const social=pathname==='/api/social'
+  if(social)routes[pathname]=['POST']
   if(meta)routes[pathname]=['POST']
   if(service)routes[pathname]=['GET']
   if(!routes[pathname]?.includes(request.method))return new Response(null,{status:404})
   if(origin!=='https://assistant.deepusiva.com'||(request.method!=='GET'&&request.headers.get('Origin')!==origin))return new Response(null,{status:403})
   const session=pathname==='/api/session'
   const cookie=(token,age)=>'__Host-ds='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age
-  if((session||service||meta)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
+  if((session||service||meta||social)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
   if(session&&request.method==='DELETE')return Response.json({ok:true},{headers:{'Set-Cookie':cookie('',0),'Cache-Control':'no-store'}})
   const headers=new Headers({Origin:backend})
   for(const name of ['X-DS','X-DS-Language','Authorization','Content-Type']){
@@ -25,10 +27,11 @@ export default {
   if(!session&&saved&&!headers.has('Authorization'))headers.set('Authorization','Bearer '+saved)
   const token=headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1]
   if(session&&!token)return new Response(null,{status:401})
-  const upstream=await fetch(backend+((session||service||meta)?'/api/status':pathname),{method:session||meta?'GET':request.method,headers,body:session||meta?undefined:request.body,redirect:'manual'})
+  const upstream=await fetch(backend+((session||service||meta||social)?'/api/status':pathname),{method:session||meta||social?'GET':request.method,headers,body:session||meta||social?undefined:request.body,redirect:'manual'})
   if(!upstream.headers.get('content-type')?.includes('application/json'))return Response.json({error:'Backend unavailable'},{status:502})
-  if(meta||service){
+  if(meta||service||social){
    if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})
+   if(social)return socialSchedule(request,env)
    if(meta||['Instagram','Facebook','MetaAds'].includes(service))return handleMeta(meta||service,request,env,token)
    return servicePreview(service,env)
   }
@@ -181,4 +184,42 @@ async function handleMeta(action,req,env,session){
   if(!page?.access_token)return fail('Share one Facebook Page with messaging access or set META_PAGE_ID for a shared Page.')
   return servicePreview(action,{META_PAGE_ID:page.id,META_PAGE_TOKEN:page.access_token})
  }catch{return fail(action==='finish'?'DS could not finish the Meta login exchange. Return to Connections and start a fresh login.':ads?'Could not load Meta Ads. Retry shortly.':'Meta request failed. Check business permissions and reconnect.',502)}
+}
+
+async function socialSchedule(request,env){
+ const reply=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store'}})
+ if(!env.POSTIZ_API_URL||!env.POSTIZ_API_KEY)return reply({error:'Publishing is off. Connect a Postiz server and social accounts first.'},503)
+ try{
+  const base=env.POSTIZ_API_URL.replace(/\/$/,'')
+  if(new URL(base).protocol!=='https:')throw Error()
+  const call=async(path,method='GET',body)=>{
+   const r=await fetch(base+path,{method,redirect:'error',headers:{Authorization:env.POSTIZ_API_KEY,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
+   if(!r.ok)throw Error()
+   return method==='DELETE'?{}:r.json()
+  }
+  const q=await request.json()
+  if(q.action==='cancel'&&/^[\w-]{1,120}$/.test(q.id)&&typeof q.id==='string'){
+   await call('/posts/'+q.id,'DELETE')
+   return reply({cancelled:true})
+  }
+  const channels=(await call('/integrations')).filter(x=>!x.disabled&&!x.reconnectSuggested&&['facebook','instagram','instagram-standalone','reddit','x'].includes(x.identifier)).map(({id,name,identifier})=>({id,name,identifier}))
+  if(q.action==='channels')return reply({channels})
+  const type=channels.find(c=>c.id===q.channel)?.identifier
+  if(!type||q.action!=='schedule'||typeof q.text!=='string'||!q.text.trim()||q.text.length>10000||!(Date.parse(q.date)>Date.now()+60000))return reply({error:'Select an account, enter a post and choose a time over one minute ahead.'},400)
+  const settings={__type:type},image=[]
+  if(type==='x')settings.who_can_reply_post='everyone'
+  if(type==='facebook')settings.post_type='post'
+  if(type.startsWith('instagram')){
+   if(!q.mediaId||!q.mediaUrl||new URL(q.mediaUrl).protocol!=='https:')return reply({error:'Choose an uploaded Postiz image.'},400)
+   image.push({id:q.mediaId,path:q.mediaUrl})
+   settings.post_type='post'
+  }
+  if(type==='reddit'){
+   if(!q.title?.trim()||!q.community||!/^\w+$/.test(q.community))return reply({error:'Enter a Reddit title and community without r/.'},400)
+   settings.subreddit=[{value:{subreddit:q.community,title:q.title,type:'self',url:'',is_flair_required:false,flair:null}}]
+  }
+  const result=await call('/posts','POST',{type:'schedule',date:new Date(q.date).toISOString(),shortLink:false,tags:[],posts:[{integration:{id:q.channel},value:[{content:q.text,image}],settings}]})
+  if(!result[0]?.postId)throw Error()
+  return reply({id:result[0].postId})
+ }catch{return reply({error:'Could not confirm with Postiz. Check its queue before retrying.'},502)}
 }

@@ -45,3 +45,20 @@ On the hosted Chat page, choose Enable Whisper while online. About 100 MB of mod
 Tap Speak offline and wait for Speak now. Leave a short pause at the end or press Finish. Cancel discards audio. Check the draft before sending, especially amounts and names. Audio stays in memory during local transcription. Cloud chat and Groq recording have separate approval steps.
 
 Hey DS still uses the basic English wake recognizer. Say the wake phrase alone, wait for the tone and speak the request to use Whisper. A command in the same breath as the wake phrase uses basic recognition. Switching back to basic speech keeps the downloaded files cached. Browser eviction can require a new download. The Android APK is separate.
+
+### Timed tasks and social publishing
+
+In Chat, reply to a reminder question with a time such as 10:30 AM.
+Enable DS alerts for browser notifications while open and unlocked. Add to Google Calendar
+requests calendar.events.owned separately. Enable the Calendar API and include that scope
+in the Google OAuth consent settings for the existing web client. A confirmed export
+creates a 30-minute event with a start popup. Edits and cancellations in DS do not change it.
+
+Planner uses an optional Postiz server. Connect accounts in a dedicated Postiz
+organization, then set POSTIZ_API_URL to the HTTPS API base ending in /api/public/v1
+and POSTIZ_API_KEY as an encrypted production secret in Cloudflare Pages. Redeploy.
+Do not paste credentials into chat. Use Planner → Load connected accounts. Schedule
+one account at a time. Instagram needs an uploaded Postiz image ID and URL. Reddit
+supports text posts without required flair. X and Facebook use text posts.
+Check delivery and edit scheduled posts in Postiz. Cancellation from DS deletes the
+scheduled Postiz entry. Hosting and provider APIs may have separate fees.

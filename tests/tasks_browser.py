@@ -29,13 +29,13 @@ with sync_playwright() as p:
   t.locator('#chatInput').press('Enter')
   t.locator('#history article').last.get_by_text(expected).wait_for()
  unlock()
- chat('tomorow i want to go to panchate office','Saved in Tasks')
+ chat('tomorow i want to go to panchate office','What time should I')
  t.get_by_role('button',name='View tasks').click()
  t.get_by_text('go to panchate office',exact=True).wait_for()
  t.goto('about:blank')
  unlock()
  chat('what is my tomorow task','go to panchate office')
- chat('tomorrow i want to inspect the building','Nothing saved yet')
+ chat('tomorrow i want to inspect the building','What should I put')
  t.get_by_role('button',name='Review task').click()
  form=t.locator('form[data-kind="Task"]')
  assert form.locator('[name=title]').input_value()=='inspect the building'
@@ -46,6 +46,19 @@ with sync_playwright() as p:
  t.goto('about:blank')
  unlock()
  chat('what do I have planned for tomorrow?', 'inspect the building')
+ chat('“What is my tomorrow task?”','What time should I')
+ chat('10:15 am','10:15')
+ t.evaluate("grants.set('TaskCalendar',{token:'fake',email:'test@example.com',until:Date.now()+60000});void 0")
+ t.on('dialog',lambda d:d.accept())
+ events=[]
+ def calendar(r):
+  events.append(r.request.post_data_json)
+  r.fulfill(json={'id':'test'})
+ t.route('https://www.googleapis.com/calendar/**',calendar)
+ t.get_by_role('button',name='Add to Google Calendar').last.click()
+ t.get_by_text('Added to Google Calendar',exact=False).last.wait_for()
+ assert events[0]['reminders']['overrides']==[{'method':'popup','minutes':0}]
+ assert t.evaluate("dueAlerts(offsetDate(day,1),'10:15').length")>0
  assert '/api/chat' not in calls
  t.evaluate("async()=>{await queue;localStorage.syncMode='yes';await syncNow()}")
  assert vault.get('payload') and 'panchate' not in str(vault)

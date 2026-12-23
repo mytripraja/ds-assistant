@@ -40,7 +40,7 @@ if(page==='Today')html=html.replace('</section>',()=>'</section>'+dailySummary()
 if(page==='Setup')html+=mobileControls()
 if(!cloudMode&&page==='Today'&&globalThis.LanguageModel)html+='<p>For local writing help, start a command with “ask offline”. Requires an installed browser language model.</p>'
 if(page==='Today'&&typeof Phone!=='undefined')html=html.replace('</section>',()=>'</section>'+phonePanel())
-let panel={Connections:()=>connections(),Chat:chatPage,Inbox:inbox,Transfer:()=>cloudPanel()+transfer(),Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:toolsPage}[page]
+let panel={Connections:()=>connections(),Chat:chatPage,Inbox:inbox,Transfer:()=>cloudPanel()+transfer(),Vehicle:vehiclePage,Domains:domains,Routines:routines,Payments:finance,Accounts:accounts,Drafts:drafts,Solar:solar,Planner:()=> (cloudMode?socialPlanner():"")+toolsPage()}[page]
 if(panel)html+=panel()
 if(cloudMode&&page==='Today')html=html.replace(/<section class=hero>[\s\S]*?<\/section>/,'<section class="card quickDesk">'+button('Ask DS', "go('Chat')")+button('New task',"go('Tasks')")+button('Connections',"go('Connections')")+'</section>')
 if(cloudMode&&page==='Inbox')html='<h1>Inbox</h1>'+button('Manage connections',"go('Connections')")+'<details><summary>Import from browser or paste a message</summary>'+desktopInbox()+'</details>'

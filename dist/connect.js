@@ -162,15 +162,28 @@ async function askBrain(spoken=false){
  const s=$('#chatInput').value.trim()
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
+ if(cloudMode&&/\b(post|publish|schedule|share)\b/i.test(s)&&/\b(facebook|instagram|insta|reddit|redit|twitter|x)\b/i.test(s)){
+  go('Planner')
+  $('#postStatus').textContent='Choose the account and posting time, then review before publishing.'
+  $('#postText').value=s.match(/[“"]([^”"]+)[”"]/)?.[1]||''
+  return
+ }
  if(cloudMode&&requestService(s))return
  turns.push({role:'user',content:s})
  const previousWrite=queue,previousFirst=data[0]
- let answer=personalAction(s.replace(/\s+/g,' '))
+ const input=s.replace(/^[“”"‘’']+|[“”"‘’']+$/g,'').trim().replace(/\s+/g,' ')
+ const context=taskConversation(input)
+ let task=context.task
+ let answer=context.answer||(context.updated?taskSentence(task):personalAction(input))
+ if(!task&&answer?.startsWith('Already in Tasks'))task=group('Task').find(x=>answer.includes('“'+x.title+'” for '+x.date)&&!x.done)
  if(queue!==previousWrite){
   const created=data[0]!==previousFirst&&data[0]?.kind==='Task'?data[0]:null
+  task=created||task
   chatBusy=true
   try{
    if(!await queue){
+    if(context.updated)task.time=''
+    task=null
     if(created)data=data.filter(x=>x.id!==created.id)
     answer='Save failed. Check storage and close other DS tabs before retrying.'
    }
@@ -182,9 +195,14 @@ async function askBrain(spoken=false){
  }
  const reviewTask=!answer&&(/\b(?:tasks?|reminders?|to[- ]do list)\b/i.test(s)||
   (/\b(?:today|tomorrow)\b/i.test(normalizePlanDate(s))&&/\b(?:i|i'll|my|add|schedule|remind|visit|go to|meeting|call)\b/i.test(s)))
- if(reviewTask)answer='Nothing saved yet. Review the task title and date, then choose Add task.'
+ if(reviewTask)answer='What should I put on your schedule? Tell me the task and day, or choose Review task to edit the details.'
+ if(task){
+  if(!context.answer)answer=taskSentence(task)
+  if(!task.time)answer+=' What time should I remind you about “'+task.title.replace(/[.!?]+$/,'')+'”?'
+  else if(!context.answer)answer+=' I’ve set the time in DS. Add it to Google Calendar for a reminder even when DS is closed.'
+ }
  if(answer){
-  turns.push({role:'assistant',content:answer,reviewTask,savedTask:/^(Saved in Tasks|Task saved|Already in Tasks)/.test(answer)})
+  turns.push({role:'assistant',content:answer,reviewTask,taskId:task?.id,pendingTask:task&&!task.time?task.id:null,savedTask:!!task||/^(Saved in Tasks|Task saved|Already in Tasks)/.test(answer)})
   turns=turns.slice(-10)
   updateChat()
   if(autoRead||spoken)speak(answer)

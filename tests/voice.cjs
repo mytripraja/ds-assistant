@@ -45,16 +45,16 @@ async function typeChat(value){
  await askBrain()
  return turns.at(-1).content
 }
-assert.match(await typeChat('tomorow i want to go to panchate office'),/Saved in Tasks/)
-assert.match(await typeChat('tomorrow i want to go to panchate office'),/Already in Tasks/)
+assert.match(await typeChat('tomorow i want to go to panchate office'),/What time should I/)
+assert.match(await typeChat('tomorrow i want to go to panchate office'),/What time should I/)
 assert.match(await typeChat('what is my tomorow task'),/go to panchate office/)
 assert.match(await typeChat('I need to call John tomorrow at 3 pm'),/15:00/)
 const taskCount=group('Task').length
 for(const query of ['tomorrow I want to go to school?', 'I will call John tomorrow if possible','I want to know the weather tomorrow'])scheduleRequest(query)
 assert.equal(group('Task').length,taskCount)
 const visit='in tomorrow task add i want to visit panchaite office'
-assert.match(await typeChat(visit),/Saved in Tasks/)
-assert.match(await typeChat(visit),/Already in Tasks/)
+assert.match(await typeChat(visit),/What time should I/)
+assert.match(await typeChat(visit),/What time should I/)
 const tomorrow=offsetDate(day,1)
 data=[];locked=true
 await $('#unlock').onsubmit(e)
@@ -68,6 +68,10 @@ assert.match(await typeChat('hi what is my tomorrow plan'),/visit panchaite offi
 assert.match(await typeChat("What's my plan for tomorrow?"),/visit panchaite office/)
 assert.doesNotMatch(await typeChat("Show my plan for today"),/visit panchaite office/)
 assert.match(await typeChat('Move my tasks to Friday'),/No task changed/)
+assert.match(await typeChat('“What is my tomorrow task?”'),/Tomorrow you plan to visit panchaite office/)
+assert.match(await typeChat('10'),/AM or PM/)
+assert.match(await typeChat('10 am'),/10:00/)
+assert.equal(group('Task').find(x=>x.title==='visit panchaite office').time,'10:00')
 const previousStorage=localStorage.ds
 localStorage.ds='other tab'
 const oldAlert=alert

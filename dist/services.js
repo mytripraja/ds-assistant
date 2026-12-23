@@ -57,7 +57,7 @@ async function googleRows(name,token){
  const q='trashed=false'+(mime?" and mimeType='application/vnd.google-apps."+mime+"'":'')
  return (await read('https://www.googleapis.com/drive/v3/files?fields=files(name)&pageSize=10&orderBy=modifiedTime%20desc&q='+encodeURIComponent(q))).files.map(f=>f.name)
 }
-function connectGoogle(name,out){
+function connectGoogle(name,out,onReady){
  consentWindow?.close()
  const id=crypto.randomUUID()
  const popup=consentWindow=window.open('/authorize.html#'+name+'/'+id,'DSConnect','popup,width=520,height=640')
@@ -74,6 +74,7 @@ function connectGoogle(name,out){
    const grant={token,email:user.email,until:Date.now()+Math.min(+seconds||300,3600)*1000}
    grants.set(name,grant)
    setTimeout(()=>{if(grants.get(name)===grant){grants.delete(name);if(!locked&&page==='Connections')render()}},grant.until-Date.now())
+   if(onReady)return onReady(grant)
    render();useService(name)
   }catch(err){out.textContent=err.message}
  }
@@ -133,7 +134,7 @@ async function useService(name){
 function simpleChat(){
  const last=turns.at(-1)
  const context=last?.role==='assistant'&&last.source===provider?'<label class=includeReply><input type=checkbox id=includeReply> Include the last answer in my next question</label>':''
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?button('View tasks',"go('Tasks')"):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk><div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
  '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
@@ -409,4 +410,96 @@ function reviewChatTask(index){
  form.elements.date.value=when.date||day
  form.elements.time.value=when.time||''
  form.elements.title.focus()
+}
+
+function taskControls(turn,index){
+ let html=button('View tasks',"go('Tasks')")
+ const task=data.find(x=>x.id===turn.taskId&&x.kind==='Task'&&!x.done)
+ if(!task?.time||turn.pendingTask)return html
+ html+=button('Add to Google Calendar','addGoogleTask('+index+',this)')
+ if(window.Notification&&(Notification.permission!=='granted'||localStorage.dsAlerts!=='yes')){
+  html+=button('Enable DS alerts','enableTaskAlerts()')
+ }
+ return html+'<small>DS alerts require an open, unlocked tab. Calendar reminders depend on your calendar settings.</small><p role=status></p>'
+}
+async function enableTaskAlerts(){
+ if(await Notification.requestPermission()==='granted'&&!locked){
+  localStorage.dsAlerts='yes';render();testReminder()
+ }else alert('Allow notifications for DS in browser settings.')
+}
+function addGoogleTask(index,btn){
+ const task=data.find(x=>x.id===turns[index]?.taskId&&x.kind==='Task'&&!x.done)
+ if(!task?.time||locked)return
+ const out=btn.parentElement.querySelector('[role=status]')
+ const start=new Date(task.date+'T'+task.time)
+ if(!(start>Date.now())){out.textContent='Choose a future time first.';return}
+ const insert=async grant=>{
+  if(locked||!btn.isConnected||!confirm('Add “'+task.title+'” to '+grant.email+' on '+start.toLocaleString()+' with a notification at the start?'))return
+  btn.disabled=true
+  try{
+   const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(task.id+start.toISOString()))),v=>v.toString(16).padStart(2,'0')).join('')
+   const body={id,summary:task.title,start:{dateTime:start.toISOString()},end:{dateTime:new Date(+start+1800000).toISOString()},reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]}}
+   const response=await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events',{method:'POST',headers:{Authorization:'Bearer '+grant.token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error'})
+   if(response.status===409){out.textContent='This event ID already exists. Check Google Calendar.';return}
+   if(!response.ok)throw Error()
+   out.textContent='Added to Google Calendar with a reminder at '+task.time+'.'
+  }catch{grants.delete('TaskCalendar');out.textContent='Calendar save unconfirmed. Check Google Calendar or import the Calendar file from Tasks.'}
+  finally{btn.disabled=false}
+ }
+ const grant=grants.get('TaskCalendar')
+ if(grant?.until>Date.now())return insert(grant)
+ connectGoogle('TaskCalendar',out,insert)
+}
+
+function socialPlanner(){
+ return '<section class=card><h2>Schedule a social post</h2><p>Facebook, Instagram, X and Reddit via Postiz. Choose one account per post.</p>'+
+ button('Load connected accounts','loadChannels(this)')+
+ '<p id=postStatus role=status></p><div id=postFields hidden><select aria-label="Social account" id=postChannel onchange="showPostFields()"></select><textarea id=postText placeholder="Write your post"></textarea><div id=redditFields><input id=postTitle placeholder="Reddit title"><input id=community placeholder="Subreddit without r/"></div><div id=imageFields><input id=mediaId placeholder="Postiz image ID"><input id=mediaUrl placeholder="Postiz image URL"></div><label>Local posting time<input type=datetime-local id=postDate></label>'+button('Review and schedule','scheduleSocial(this)')+'</div>'+
+ group('SocialPost').map(x=>'<div class=row><span>'+esc(x.title)+' · '+esc(new Date(x.when).toLocaleString())+' · '+(x.cancelled?'Cancelled':Date.parse(x.when)<=Date.now()?'Check delivery in Postiz':'Scheduled')+'</span>'+(x.cancelled||Date.parse(x.when)<=Date.now()?'':button('Cancel post','cancelSocial(this)').replace('<button','<button data-post="'+esc(x.id)+'"'))+'</div>').join('')+'</section>'
+}
+async function loadChannels(btn){
+ const out=$('#postStatus')
+ btn.disabled=true
+ try{
+  const {channels}=await api('social','POST',{action:'channels'})
+  if(locked||!btn.isConnected)return
+  const select=$('#postChannel')
+  select.replaceChildren()
+  for(const c of channels){
+   const option=new Option(c.identifier+' · '+c.name,c.id)
+   option.dataset.type=c.identifier;select.add(option)
+  }
+  $('#postFields').hidden=!channels.length
+  out.textContent=channels.length?'':'Connect channels in Postiz first.'
+  showPostFields()
+ }catch(e){out.textContent=e.message}finally{btn.disabled=false}
+}
+function showPostFields(){
+ const type=$('#postChannel').selectedOptions[0]?.dataset.type||''
+ $('#redditFields').hidden=type!=='reddit'
+ $('#imageFields').hidden=!type.startsWith('instagram')
+}
+async function scheduleSocial(btn){
+ const out=$('#postStatus'),account=$('#postChannel').selectedOptions[0],date=new Date($('#postDate').value)
+ const text=$('#postText').value.trim()
+ if(!text||!account||!(+date>Date.now()+60000)){out.textContent='Enter your post and choose a time over one minute ahead.';return}
+ const post={action:'schedule',text,date:date.toISOString(),channel:account.value}
+ if(!$('#redditFields').hidden)Object.assign(post,{title:$('#postTitle').value,community:$('#community').value})
+ if(!$('#imageFields').hidden)Object.assign(post,{mediaId:$('#mediaId').value,mediaUrl:$('#mediaUrl').value})
+ const title=account.text+' '+(post.community?'r/'+post.community+' '+post.title:'')
+ if(!confirm('Publish on '+title+' at '+date.toString()+'?\n'+text+'\n'+(post.mediaUrl||'')))return
+ btn.disabled=true
+ try{
+  const result=await api('social','POST',post)
+  if(!locked)add({kind:'SocialPost',title,when:post.date,remote:result.id,date:post.date.slice(0,10)})
+ }catch(e){out.textContent=e.message}finally{btn.disabled=false}
+}
+async function cancelSocial(btn){
+ const x=group('SocialPost').find(row=>row.id===btn.dataset.post)
+ if(!x||locked||!confirm('Cancel the scheduled post on '+x.title+'?'))return
+ btn.disabled=true
+ try{
+  await api('social','POST',{action:'cancel',id:x.remote})
+  if(!locked){x.cancelled=true;save()}
+ }catch(e){alert(e.message)}finally{btn.disabled=false}
 }

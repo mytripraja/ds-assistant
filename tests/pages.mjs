@@ -62,3 +62,21 @@ metaResponse=new Response('unreadable')
 assert.match((await (await whatsapp()).json()).error,/invalid data/)
 metaResponse=new Response(null,{status:302})
 assert.match((await (await whatsapp()).json()).error,/redirected/)
+
+const postEnv={POSTIZ_API_URL:'https://social.test/api/public/v1',POSTIZ_API_KEY:'fake'}
+const sendPost=body=>pages.fetch(new Request(host+'/api/social',{method:'POST',headers:{Origin:host,'X-DS':'1',Authorization:'Bearer test'},body:JSON.stringify(body)}),postEnv)
+for(const identifier of ['facebook','instagram','x','reddit']){
+ let received
+ globalThis.fetch=async(url,options)=>{
+  if(url.endsWith('/api/status'))return Response.json({sync:true})
+  assert.equal(options.headers.Authorization,'fake')
+  if(url.endsWith('/integrations'))return Response.json([{identifier,id:'one',name:'Testing'}])
+  if(options.method==='DELETE')return new Response(null,{status:204})
+  received=JSON.parse(options.body)
+  return Response.json([{postId:'example'}])
+ }
+ assert.equal((await sendPost({action:'schedule',date:new Date(Date.now()+600000).toISOString(),text:'Test',channel:'one',title:'test',community:'Test',mediaId:'example',mediaUrl:'https://media.test/a.jpg'})).status,200)
+ assert.equal(received.posts[0].settings.__type,identifier)
+ assert.equal(received.type,'schedule')
+ assert.equal((await sendPost({action:'cancel',id:'example'})).status,200)
+}
