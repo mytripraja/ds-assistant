@@ -99,16 +99,28 @@ function deskBasics(input){
 }
 // Resolve schedule questions against the unlocked desk, never a model's memory.
 function scheduleRequest(input){
- const s=input.replace(/^(?:hi|hey|hello)[, !]+/i,'').replace(/^(?:please |can you |could you )/i,'').replace(/[.!?]+$/,'').trim()
+ const normalized=input.replace(/\b(?:tom{1,2}or{1,2}ow|tmrw|tmr|tomoro)\b/gi,'tomorrow')
+ const s=normalized.replace(/^(?:hi|hey|hello)[, !]+/i,'').replace(/^(?:please |can you |could you )/i,'').replace(/[.!?]+$/,'').trim()
  const query=s.toLowerCase().replace(/['’]s\b/g,'').replace(/^what (?:is|are) /,'what ')
  const plan=query.match(/^(?:(?:what|whats|show|tell|list|read)(?: me)? )?(?:my |the )?(?:(today|tomorrow) (?:plan|schedule|tasks?|plans|agenda)|(?:plans?|schedule|agenda|tasks?|day)(?: for)? (today|tomorrow))$/)
  if(plan)return briefing((plan[1]||plan[2])==='tomorrow')
  const front=s.match(/^(?:(?:in|for|on) )?(today|tomorrow)(?:['’]s)?[, ]+(?:tasks? (?:add|create)|(?:add|create)(?: a)? task)(?: to)?[: ,]+(.+)$/i)
  const after=s.match(/^(?:add|create)(?: a)? task (?:for |on )?(today|tomorrow)[: ,]+(.+)$/i)
  const tail=s.match(/^add (.+?) to (?:my )?(today|tomorrow)(?:['’]s)? task(?: list|s)?$/i)
- if(!front&&!after&&!tail)return
- const dateWord=(front||after)?.[1]||tail[2]
- const details=((front||after)?.[2]||tail[1]).replace(/^i (?:want|need|have) to /i,'').trim()
+ // A dated first-person commitment can be a task without the word "add".
+ const intention=s.match(/^(?:(today|tomorrow)[, ]+)?(?:i (?:want to|need to|plan to|have to|will|must|am going to)|i['’](?:ll|m going to)) (.+)$/i)
+ let dateWord,details
+ if(front||after||tail){
+  dateWord=(front||after)?.[1]||tail[2]
+  details=((front||after)?.[2]||tail[1]).replace(/^i (?:want|need|have) to /i,'').trim()
+ }else if(intention&&!input.includes('?')){
+  const trailing=intention[2].match(/^(.+?)\s+(today|tomorrow)( at .+)?$/i)
+  dateWord=intention[1]||trailing?.[2]
+  if(!dateWord)return
+  details=intention[1]?intention[2]:trailing[1]+(trailing[3]||'')
+  if(!/^(?:go to|visit|call|meet|submit|collect|pick up|drop off|send|finish|attend|check|review|book|renew|prepare|complete|bring|take|deliver|contact|travel to|return|file|order) .+/i.test(details))return
+  if(/\b(?:if|unless|maybe|instead|whether)\b/i.test(details))return
+ }else return
  const {time}=readWhen(details)
  const title=(time?details.replace(/(?:^| )(?:at )?\d{1,2}(?:[:.]\d{2})?\s*[ap]\.?m$/i,''):details).trim()
  if(!title||/\b(today|tomorrow|yesterday|next week)\b|\d{4}-\d\d-\d\d/i.test(details))return 'Please give one date and a task name. Nothing saved.'

@@ -45,6 +45,13 @@ async function typeChat(value){
  await askBrain()
  return turns.at(-1).content
 }
+assert.match(await typeChat('tomorow i want to go to panchate office'),/Saved in Tasks/)
+assert.match(await typeChat('tomorrow i want to go to panchate office'),/Already in Tasks/)
+assert.match(await typeChat('what is my tomorow task'),/go to panchate office/)
+assert.match(await typeChat('I need to call John tomorrow at 3 pm'),/15:00/)
+const taskCount=group('Task').length
+for(const query of ['tomorrow I want to go to school?', 'I will call John tomorrow if possible','I want to know the weather tomorrow'])scheduleRequest(query)
+assert.equal(group('Task').length,taskCount)
 const visit='in tomorrow task add i want to visit panchaite office'
 assert.match(await typeChat(visit),/Saved in Tasks/)
 assert.match(await typeChat(visit),/Already in Tasks/)
@@ -56,6 +63,7 @@ go('Tasks')
 assert.match($('main').innerHTML,/visit panchaite office/)
 assert.equal(group('Task').filter(t=>t.title==='visit panchaite office'&&t.date===tomorrow).length,1)
 go('Chat')
+assert.match(await typeChat('what is my tomorrow task'),/go to panchate office/)
 assert.match(await typeChat('hi what is my tomorrow plan'),/visit panchaite office/)
 assert.match(await typeChat("What's my plan for tomorrow?"),/visit panchaite office/)
 assert.doesNotMatch(await typeChat("Show my plan for today"),/visit panchaite office/)
