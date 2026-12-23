@@ -38,8 +38,9 @@ export default {async fetch(req,env){
  }
  if(u.pathname==='/api/chat'&&req.method==='POST'){
   try{
-   const {provider,message}=await req.json()
-   return reply(200,{answer:await ask(provider,message,env)})
+   const {provider,message,stream}=await req.json()
+   const answer=await ask(provider,message,env,fetch,stream===true)
+   return typeof answer==='string'?reply(200,{answer}):new Response(answer,{headers:{'Content-Type':'application/x-ndjson','Cache-Control':'no-store, no-transform'}})
   }catch(e){return e instanceof ChatError?reply(e.status,{error:e.message}):reply(502,{error:'DS could not reach the AI service. Try again later.'})}
  }
  if(u.pathname!=='/api/vault')return reply(404,{})

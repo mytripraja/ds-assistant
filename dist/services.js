@@ -134,7 +134,7 @@ async function useService(name){
 function simpleChat(){
  const last=turns.at(-1)
  const context=last?.role==='assistant'&&last.source===provider?'<label class=includeReply><input type=checkbox id=includeReply checked> Include recent chat with this provider (preview before sending)</label>':''
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk><div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
  '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
@@ -175,7 +175,7 @@ async function metaLogin(connect){
  }catch(e){info.textContent=e.message}
 }
 
-// Foreground voice Q&A only. Never run spoken text through action handlers.
+// Only explicit draft commands can leave voice Q&A. Writes require a click.
 async function startHandsFree(){
  if(locked||document.hidden||page!=='Chat'||chatBusy)return
  const bar=$('#clipBar'),field=$('#chatInput'),lang='en',ai=provider
@@ -183,7 +183,7 @@ async function startHandsFree(){
  if(field.value.trim()){bar.textContent='Send or clear your draft first.';return}
  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>window.MediaRecorder?.isTypeSupported(m))
  if(!mime||!window.AudioContext||!navigator.mediaDevices?.getUserMedia){bar.textContent='Try Chrome or Edge with microphone access.';return}
- if(!confirm('Listen for one English question? The microphone stops automatically. Wake detection runs on this device (about 40 MB on first use). After wake detection, audio including up to 2 seconds before detection goes to Groq for transcription and the question goes to '+ai+' automatically. Nearby voices can trigger it. Answers play aloud using your browser’s voice service. Stop anytime.'))return
+ if(!confirm('Listen for one English question? The microphone stops automatically. Wake detection runs on this device (about 40 MB on first use). After wake detection, audio including up to 2 seconds before detection goes to Groq for transcription and the question goes to '+ai+' automatically. Nearby voices can trigger it. With Read replies aloud enabled, short answers play using your browser’s voice service. Stop anytime.'))return
  stopAudio()
  let wakeModel,delayed,ctx,stream,node,rec,decoder,source,timer,tick,phase='loading',noise=.003,utterance
  const cancel=new AbortController()
@@ -197,7 +197,7 @@ async function startHandsFree(){
   window.speechSynthesis?.cancel()
   field.disabled=false;bar.textContent='Hey DS stopped.'
  }}
- function end(message){if(listener===mic){mic.abort();bar.textContent=message}}
+ function end(message){if(listener===mic){mic.abort();delete bar.dataset.phase;bar.textContent=message}}
  const status=document.createElement('span'),meter=document.createElement('meter')
  meter.max=1;meter.setAttribute('aria-label','Microphone level')
  function control(label,fn){
@@ -207,7 +207,7 @@ async function startHandsFree(){
  const tap=control('Speak now',wake)
  control('Stop listening',()=>mic.abort())
  field.disabled=true
- function set(next,text){phase=next;status.textContent=text+' ';tap.disabled=next!=='ready'}
+ function set(next,text){phase=next;bar.dataset.phase=next;status.textContent=text+' ';tap.disabled=next!=='ready'}
  function arm(){
   if(!active())return
   decoder?.remove()
@@ -232,6 +232,10 @@ async function startHandsFree(){
  }
  async function request(path,body,headers){
   const r=await fetch('/api/'+path,{method:'POST',headers:{'X-DS':'1',...headers},body,signal:cancel.signal,cache:'no-store',redirect:'error'})
+  if(path==='chat'&&r.ok&&r.headers?.get('content-type')?.includes('application/x-ndjson')){
+   try{return await readReply(r,text=>{if(active())showPartial(text)})}
+   finally{$('#history [data-partial]')?.remove()}
+  }
   const data=await r.json()
   if(!r.ok)throw Error(data.error||'Voice request failed.')
   return data
@@ -246,7 +250,7 @@ async function startHandsFree(){
    if(!active())return
    if(!text||/^eds[, .]+[a-z]+[.!?]?$/i.test(text)||/^[a-z]\s+\d+\s+[a-z]\s+\w+[.?!]?$/i.test(text)){
     const retry='I didn’t catch that. Please repeat your question.'
-    if(window.speechSynthesis){
+    if(autoRead&&window.speechSynthesis){
      set('reply',retry)
      const prompt=new SpeechSynthesisUtterance(retry);prompt.lang='en-IN'
      prompt.onend=prompt.onerror=()=>end(retry+' ')
@@ -254,11 +258,17 @@ async function startHandsFree(){
     }else end(retry+' ')
     return
    }
+   if(explicitDraft(text)&&!/(facebook|instagram|reddit|twitter|post|share|publish)/i.test(text)){
+    end('Review the details below.')
+    field.value=text
+    return askBrain(true)
+   }
    add('user',text);set('thinking','Thinking…')
-   const reply=(await request('chat',JSON.stringify({provider:ai,message:"Spoken question. Answer briefly in English only. If unclear, ask for clarification without guessing. "+text}),{'Content-Type':'application/json'})).answer?.trim()
+   const reply=(await request('chat',JSON.stringify({provider:ai,stream:true,message:"Spoken question. Answer briefly in English only. If unclear, ask for clarification without guessing. "+text}),{'Content-Type':'application/json'})).answer?.trim()
    if(!active())return
    if(!reply)throw Error('No reply received.')
    clearTimeout(timer);add('assistant',reply)
+   if(!autoRead||reply.length>320)return end('Reply ready.')
    if(!window.speechSynthesis)return end('Speech playback unavailable. ')
    set('reply','Reading aloud…')
    utterance=new SpeechSynthesisUtterance(reply)
@@ -291,14 +301,14 @@ async function startHandsFree(){
      if(!buffered&&heard<3)return end('No speech detected. ')
      answer(new Blob(chunks,{type:mime}))
     }
-    function finish(){
+    function finish(silence=false){
      if(phase!=='record')return
      clearInterval(tick)
      set('finish','Microphone off · finishing clip…')
      stream.getTracks().forEach(t=>t.stop())
      if(buffered){
       // Let the audio already in the delay line reach the recorder.
-      timer=setTimeout(()=>{if(active()&&rec.state==='recording')rec.stop()},2050)
+      timer=setTimeout(()=>{if(active()&&rec.state==='recording')rec.stop()},silence===true?1000:2050)
      }else if(rec.state==='recording')rec.stop()
     }
     tap.disabled=false;tap.textContent='Answer now';tap.onclick=finish
@@ -310,11 +320,12 @@ async function startHandsFree(){
      if(levels.length>16)levels.shift()
      peak=Math.max(level,peak*.97)
      const floor=levels.length>=10?[...levels].sort((a,b)=>a-b)[2]:noise
-     const threshold=Math.max(.006,Math.min(.12,floor*1.7),peak*.12)
+     const threshold=Math.max(.006,Math.min(.025,floor*1.7),peak*.12)
      const fresh=mic.voice!=null&&now-mic.updated<400
      if(fresh ? mic.voice>=.4 : level>threshold){heard++;last=now}
-     if(now-start>=9000||(buffered||heard>=3?now-last>1100:now-start>4500))finish()
-    },80)
+     if((buffered||heard>=3)&&now-last>=1300)finish(true)
+     else if(now-start>=30000||(!buffered&&heard<3&&now-start>=4500))finish()
+    },50)
    }catch{end('Could not record. Try Record voice.')}
 
  }
@@ -417,7 +428,7 @@ function taskControls(turn,index){
  let html=button('View tasks',"go('Tasks')")
  const task=data.find(x=>x.id===turn.taskId&&x.kind==='Task'&&!x.done)
  if(!task?.time||turn.pendingTask)return html
- html+=button('Add to Google Calendar','addGoogleTask('+index+',this)')
+ html+=button('Add to Google Calendar','calendarDraft('+index+',this)')
  if(window.Notification&&(Notification.permission!=='granted'||localStorage.dsAlerts!=='yes')){
   html+=button('Enable DS alerts','enableTaskAlerts()')
  }
@@ -428,30 +439,6 @@ async function enableTaskAlerts(){
   localStorage.dsAlerts='yes';render();testReminder()
  }else alert('Allow notifications for DS in browser settings.')
 }
-function addGoogleTask(index,btn){
- const task=data.find(x=>x.id===turns[index]?.taskId&&x.kind==='Task'&&!x.done)
- if(!task?.time||locked)return
- const out=btn.parentElement.querySelector('[role=status]')
- const start=new Date(task.date+'T'+task.time)
- if(!(start>Date.now())){out.textContent='Choose a future time first.';return}
- const insert=async grant=>{
-  if(locked||!btn.isConnected||!confirm('Add “'+task.title+'” to '+grant.email+' on '+start.toLocaleString()+' with a notification at the start?'))return
-  btn.disabled=true
-  try{
-   const id=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(task.id+start.toISOString()))),v=>v.toString(16).padStart(2,'0')).join('')
-   const body={id,summary:task.title,start:{dateTime:start.toISOString()},end:{dateTime:new Date(+start+1800000).toISOString()},reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]}}
-   const response=await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events',{method:'POST',headers:{Authorization:'Bearer '+grant.token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error'})
-   if(response.status===409){out.textContent='This event ID already exists. Check Google Calendar.';return}
-   if(!response.ok)throw Error()
-   out.textContent='Added to Google Calendar with a reminder at '+task.time+'.'
-  }catch{grants.delete('TaskCalendar');out.textContent='Calendar save unconfirmed. Check Google Calendar or import the Calendar file from Tasks.'}
-  finally{btn.disabled=false}
- }
- const grant=grants.get('TaskCalendar')
- if(grant?.until>Date.now())return insert(grant)
- connectGoogle('TaskCalendar',out,insert)
-}
-
 function socialPlanner(){
  return '<section class=card><h2>Schedule a social post</h2><p>Facebook, Instagram, X and Reddit via Postiz. Choose one account per post.</p>'+
  button('Load connected accounts','loadChannels(this)')+
@@ -512,4 +499,136 @@ function resumeWork(index){
  if(turn.taskId&&(!task||task.done||task.date))return alert('This task was already scheduled, completed or removed. Check Tasks for the latest details.')
  turns.push({role:'user',content:'Continue with '+turn.work.subject},{role:'assistant',content:turn.content,work:turn.work,taskId:turn.taskId})
  updateChat()
+}
+
+function actionCard(turn,i){
+ const {record:r,state,editing,calendar,email,error}=turn.action
+ const summary=esc(r.title)+'<br>'+esc([r.date&&workLabel(r.date),r.time||'No time',calendar?email:r.section].filter(Boolean).join(' · '))
+ const control=(label,fn)=>button(label,fn+'('+i+')')
+ const badge={pending:'Working on it…',confirmed:'✅ Confirmed',local:'Saved on this device',failed:'❌ Failed'}[state]
+ const fields='<input aria-label="Task title" maxlength="850" required value="'+esc(r.title)+'"><input aria-label="Reminder date" type=date required value="'+esc(r.date)+'"><input aria-label="Reminder time" type=time value="'+esc(r.time||'')+'">'
+ const details=editing&&state==='draft'?fields:summary
+ const buttons=state==='draft'?control('Confirm','confirmAction')+control('Edit','editAction')+control('Cancel','cancelAction'):state==='failed'?control('Retry','confirmAction'):''
+ return '<section class="actionCard '+state+'"><strong>'+(calendar?'Google Calendar · 30 minutes · alert at start':'Task'+(r.section?' · '+esc(r.section):''))+'</strong><div>'+details+'</div><span role=status>'+esc(badge||'')+'</span> '+esc(error||'')+'<div>'+buttons+'</div></section>'+(turn.savedTask&&!calendar?taskControls(turn,i):'')
+}
+function refreshAction(i){
+ if(locked)return
+ const turn=turns[i]
+ if(!turn)return
+ const panel=$('[data-action="'+i+'"]')
+ if(panel){
+  panel.previousElementSibling.textContent=turn.content
+  panel.innerHTML=actionCard(turn,i)
+  panel.scrollIntoView({block:'nearest'})
+ }
+ persist()
+}
+function cancelAction(i){
+ const t=turns[i]
+ if(t.action.state!=='draft')return
+ delete t.action;t.content='Cancelled. Nothing changed.'
+ updateChat()
+}
+function editAction(i){
+ const a=turns[i].action
+ if(!a.editing){a.editing=true;refreshAction(i)}
+ $('[data-action="'+i+'"] input')?.focus()
+}
+function calendarDraft(index,btn){
+ const task=data.find(x=>x.id===turns[index].taskId&&!x.done)
+ if(!task?.time||locked||chatBusy)return
+ const preview=grant=>{
+  if(locked||!btn.isConnected)return
+  turns.push({role:'assistant',content:'Add this event to your calendar?',action:{calendar:true,email:grant.email,record:{...task},state:'draft'}})
+  updateChat()
+ }
+ const grant=grants.get('TaskCalendar')
+ if(grant?.until>Date.now())preview(grant)
+ else connectGoogle('TaskCalendar',btn.parentElement.querySelector('[role=status]'),preview)
+}
+async function writeCalendar(a){
+ const grant=grants.get('TaskCalendar')
+ if(!grant||grant.until<=Date.now()||grant.email!==a.email)throw Error('Reconnect Calendar from the task.')
+ const r=a.record,start=new Date(r.date+'T'+r.time)
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(r.id+start.toISOString()))
+ const id=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
+ const body={id,summary:r.title,start:{dateTime:start.toISOString()},end:{dateTime:new Date(+start+1800000).toISOString()},reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]}}
+ const url='https://www.googleapis.com/calendar/v3/calendars/primary/events'
+ const options={headers:{Authorization:'Bearer '+grant.token,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(20000)}
+ let res=await fetch(url,{...options,method:'POST',body:JSON.stringify(body)})
+ if(res.status===409)res=await fetch(url+'/'+id,options)
+ if(res.status!==200)throw Error('Calendar did not confirm the event.')
+ const event=await res.json()
+ if(event.id!==id||event.status==='cancelled'||event.summary!==r.title||Date.parse(event.start?.dateTime)!==+start||!event.reminders?.overrides?.some(x=>x.method==='popup'&&x.minutes===0))throw Error('Check the event in Calendar.')
+}
+async function writeTask(a){
+ const r=a.record
+ const same=x=>JSON.stringify(x)===JSON.stringify(r)
+ const old=data.find(x=>x.id===r.id)
+ if(!same(old)){
+  if(a.local||JSON.stringify(old)!==JSON.stringify(a.original)||data.some(x=>x.id!==r.id&&!x.done&&x.kind==='Task'&&((r.workKey&&x.workKey===r.workKey)||(x.title===r.title&&x.date===r.date&&(x.time||'')===(r.time||'')))))throw Error('Check Tasks for a duplicate or newer edit.')
+  if(old)data=data.map(x=>x===old?r:x)
+  else data.unshift(r)
+  persist()
+  if(!await queue){
+   data=old?data.map(x=>x===r?old:x):data.filter(x=>x!==r)
+   throw Error('Local save failed.')
+  }
+  syncMeals()
+ }
+ a.local=true
+ if(!canCloud())return 'local'
+ const deadline=Date.now()+15000
+ while(syncBusy&&!locked&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100))
+ if(!await syncNow()||locked)throw Error('Sync failed.')
+ const {etag,payload}=await api('vault')
+ if(!etag||!payload||locked)throw Error('Missing receipt.')
+ const snapshot=await decryptCloud(await sealKey(syncRoot,un64(payload.salt)),payload)
+ if(!snapshot.records.some(same))throw Error('Save not verified.')
+ return 'confirmed'
+}
+async function confirmAction(i){
+ const turn=turns[i],a=turn.action
+ if(locked||!['draft','failed'].includes(a.state))return
+ const r=a.record
+ if(a.editing&&a.state==='draft'){
+  const [title,date,time]=$('[data-action="'+i+'"]').querySelectorAll('input')
+  if(!title.value.trim()||!date.value||a.calendar&&!time.value){alert('Check the title, date and time.');return}
+  Object.assign(r,{title:title.value.trim(),date:date.value,time:time.value})
+  if(r.exactDate){r.exactDate=r.date;r.workMonth=r.date.slice(0,7)}
+ }
+ if(r.time&&!(new Date(r.date+'T'+r.time)>Date.now())){
+  a.state='draft';a.editing=true;a.error='Choose a future time.';refreshAction(i);return
+ }
+ if(a.calendar&&!(grants.get('TaskCalendar')?.until>Date.now())){
+  const out=$('[data-action="'+i+'"] [role=status]')
+  return connectGoogle('TaskCalendar',out,grant=>{
+   a.email=grant.email;a.state='draft';a.error='';refreshAction(i)
+  })
+ }
+ a.state='pending';a.error='';turn.content=a.calendar?'Adding your calendar event…':'Saving your task…'
+ refreshAction(i)
+ try{
+  if(a.calendar){await writeCalendar(a);a.state='confirmed';turn.content='Added to Google Calendar with a reminder at '+r.time+'.'}
+  else{
+   a.state=await writeTask(a)
+   turn.savedTask=true;turn.taskId=r.id;turn.pendingTask=r.time?null:r.id
+   turn.content='Saved in '+(r.section?r.section+' and ':'')+'Tasks. '+taskSentence(r)
+  }
+ }catch(e){
+  a.state='failed'
+  turn.content=a.local?'Saved locally. Cloud sync is unconfirmed.':'I couldn’t verify that save.'
+  a.error=e.message
+ }
+ if(turns[i]===turn)refreshAction(i)
+}
+
+function explicitDraft(text){
+ const match=text.trim().match(/^(?:please )?(?:(?:add|create|set|schedule) (?:a |an )?(calendar event|event|task|reminder)(?: to| for)?|remind me to)[: ,]+(.+)$/i)
+ if(!match)return null
+ const calendar=/event/i.test(match[1])
+ const details=normalizePlanDate(match[2])
+ const when=readWhen(details)
+ const title=details.replace(/\b(?:for |on )?(today|tomorrow|20\d\d-\d\d-\d\d)\b/gi,'').replace(/\b(?:at )?\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?\b/gi,'').replace(/^[, ]+|[,.! ]+$/g,'').trim()
+ return {calendar,email:calendar?grants.get('TaskCalendar')?.email:'',state:'draft',editing:!when.date||!when.time||!title,record:{id:crypto.randomUUID(),kind:'Task',title,date:when.date||'',time:when.time||''}}
 }

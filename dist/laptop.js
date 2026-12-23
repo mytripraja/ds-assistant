@@ -411,7 +411,7 @@ async function captureClip(testOnly=false){
   }
   rec.start()
   const finish=()=>{if(rec.state==='recording')rec.stop();release()}
-  bar.textContent=testOnly?'Speak for five seconds. Nothing is uploaded. ':'● Recording locally… '
+  bar.textContent=testOnly?'Speak for five seconds. Nothing is uploaded. ':'● Listening… '
   control('Stop and review',finish);control('Cancel',()=>mic.abort())
   timer=setTimeout(finish,testOnly?5000:30000)
   if(!testOnly&&window.AudioContext){
@@ -427,9 +427,9 @@ async function captureClip(testOnly=false){
     if(levels.length>16)levels.shift()
     peak=Math.max(level,peak*.97)
     const floor=levels.length>=10?[...levels].sort((a,b)=>a-b)[2]:.004
-    if(level>Math.max(.006,floor*1.7,peak*.12)){heard++;last=performance.now()}
-    if(heard>=3&&performance.now()-last>1300)finish()
-   },80)
+    if(level>Math.max(.006,Math.min(.025,floor*1.7),peak*.12)){heard++;last=performance.now()}
+    if(heard>=3&&performance.now()-last>=1300)finish()
+   },50)
   }
  }catch{mic.abort();bar.textContent='Could not record. Check your microphone permission and input device.'}
 }

@@ -26,17 +26,19 @@ export async function owner(...args){return (await verifyOwner(...args)).uid||nu
 export class ChatError extends Error {
  constructor(status,message){super(message);this.status=status}
 }
-export async function ask(provider,message,env,send=fetch){
+export async function ask(provider,message,env,send=fetch,stream=false){
  const gem=provider==='Gemini'
  if(!gem&&provider!=='Groq')throw new ChatError(400,'Choose Gemini or Groq.')
  const setting=gem?'GEMINI_API_KEY':'GROQ_API_KEY'
  const key=env[setting]?.trim().replace(/^"([^"]+)"$/,'$1')
  if(!key||/[\s{}]/.test(key))throw new ChatError(503,'Check '+setting+' on the ds-assistant Worker. Enter only the key.')
  if(typeof message!=='string'||!message.trim()||message.length>1200)throw new ChatError(400,'Enter a message of 1 to 1,200 characters.')
- const system='You are DS. Answer briefly in the requested language including Tamil or Tanglish. You cannot access accounts or take actions. Never claim that you did.'
+ const system='You are DS. Answer briefly in English. You cannot access accounts or take actions. Never claim that you did.'
  const url=gem?'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(env.GEMINI_MODEL||'gemini-3.5-flash-lite')+':generateContent':'https://api.groq.com/openai/v1/chat/completions'
  const data=gem?{systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:message}]}],generationConfig:{maxOutputTokens:1200}}:{model:env.GROQ_MODEL||'openai/gpt-oss-120b',messages:[{role:'system',content:system},{role:'user',content:message}],max_completion_tokens:1500}
- const r=await send(url,{method:'POST',redirect:'manual',headers:{'content-type':'application/json',...(gem?{'x-goog-api-key':key}:{Authorization:'Bearer '+key})},body:JSON.stringify(data)})
+ if(stream&&!gem)data.stream=true
+ const endpoint=stream&&gem?url.replace(':generateContent',':streamGenerateContent?alt=sse'):url
+ const r=await send(endpoint,{method:'POST',redirect:'manual',headers:{'content-type':'application/json',...(gem?{'x-goog-api-key':key}:{Authorization:'Bearer '+key})},body:JSON.stringify(data)})
  if(!r.ok){
   if(r.status>=300&&r.status<400)throw new ChatError(502,provider+' redirected the request. DS stopped to protect your API key.')
   const detail=(await r.json().catch(()=>null))?.error
@@ -48,6 +50,7 @@ export async function ask(provider,message,env,send=fetch){
   if(r.status===400)throw new ChatError(502,provider+' rejected the request (400). Check the API key and model settings.')
   throw new ChatError(502,provider+' service error ('+r.status+'). Retry later.')
  }
+ if(stream&&r.headers.get('content-type')?.includes('text/event-stream'))return textStream(r.body,gem)
  const v=await r.json()
  const answer=gem?v.candidates?.[0]?.content?.parts?.map(x=>x.text).join(''):v.choices?.[0]?.message?.content
  if(!answer)throw new ChatError(502,v.promptFeedback?.blockReason||v.candidates?.[0]?.finishReason==='SAFETY'?'The provider blocked this request.':provider+' returned no text. Try a shorter question.')
@@ -82,10 +85,40 @@ export async function transcribe(req,env,send=fetch){
  body.set('model','whisper-large-v3')
  body.set('response_format','verbose_json')
  body.set('temperature','0')
- if(lang!=='auto')body.set('language',lang)
+ body.set('language','en')
+ body.set('prompt','Hey DS, DS Assistant, Deepu Siva, Panchayat office, GoDaddy, domain renewal, vehicle insurance, GST, UPI, Calendar, Meta Ads, WhatsApp, Instagram, Postiz.')
  const response=await send('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body,redirect:'manual'})
  if(!response.ok)throw new ChatError(502,response.status===429?'Groq speech limit reached. Try offline dictation.':(response.status===401||response.status===403)?'Check the Groq key and speech permissions.':'Groq speech failed ('+response.status+'). Try a new recording.')
  const v=await response.json()
  if(!v.text?.trim()||v.segments?.length&&v.segments.every(s=>s.no_speech_prob>0.8))throw new ChatError(422,'No clear speech detected. Move closer to the microphone.')
  return v.text.trim()
+}
+
+// Forward only visible text, never provider metadata or reasoning.
+function textStream(body,gem){
+ const decoder=new TextDecoder(),encoder=new TextEncoder()
+ let pending='',finished=false
+ function line(raw,out){
+  if(!raw.startsWith('data:'))return
+  const value=raw.slice(5).trim()
+  if(value==='[DONE]'){finished=true;return}
+  if(!value)return
+  const event=JSON.parse(value)
+  if(event.error)throw Error('Generation failed')
+  const part=gem?event.candidates?.[0]:event.choices?.[0]
+  const text=gem?part?.content?.parts?.filter(p=>!p.thought).map(p=>p.text).join(''):part?.delta?.content
+  if(text)out.enqueue(encoder.encode(JSON.stringify({text})+'\n'))
+  if(part?.finishReason||part?.finish_reason)finished=true
+ }
+ return body.pipeThrough(new TransformStream({
+  transform(chunk,out){
+   const lines=(pending+decoder.decode(chunk,{stream:true})).split('\n')
+   pending=lines.pop()
+   for(const raw of lines)line(raw,out)
+  },
+  flush(out){
+   line(pending+decoder.decode(),out)
+   if(finished)out.enqueue(encoder.encode('{"done":true}\n'))
+  }
+ }))
 }

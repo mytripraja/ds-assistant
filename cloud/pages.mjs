@@ -28,6 +28,7 @@ export default {
   const token=headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1]
   if(session&&!token)return new Response(null,{status:401})
   const upstream=await fetch(backend+((session||service||meta||social)?'/api/status':pathname),{method:session||meta||social?'GET':request.method,headers,body:session||meta||social?undefined:request.body,redirect:'manual'})
+  if(pathname==='/api/chat'&&upstream.status===200&&upstream.headers.get('content-type')==='application/x-ndjson')return new Response(upstream.body,{headers:{'Content-Type':'application/x-ndjson','Cache-Control':'no-store, no-transform','X-Content-Type-Options':'nosniff'}})
   if(!upstream.headers.get('content-type')?.includes('application/json'))return Response.json({error:'Backend unavailable'},{status:502})
   if(meta||service||social){
    if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})

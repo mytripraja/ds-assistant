@@ -156,6 +156,7 @@ function chatPrompt(history){
  }
  return '<|im_start|>system\nYou are DS. Give short, useful answers. Ask for missing details. Never claim to perform actions. You have no access to accounts, devices or live information.<|im_end|>\n'+buf+'<|im_start|>assistant\n<think>\n\n</think>\n\n'
 }
+let chatDraft=null
 async function askBrain(spoken=false){
  if(locked||chatBusy)return
  endTalk()
@@ -173,9 +174,26 @@ async function askBrain(spoken=false){
  turns.push({role:'user',content:s})
  const previousWrite=queue,previousFirst=data[0]
  const input=s.replace(/^[“”"‘’']+|[“”"‘’']+$/g,'').trim().replace(/\s+/g,' ')
- const context=workChat(input)||taskConversation(input)
- let task=context.task
- let answer=context.answer||(context.updated?taskSentence(task):personalAction(input))
+ const direct=cloudMode&&explicitDraft(input)
+ if(direct&&(spoken||direct.calendar||!workSections.some(([,re])=>re.test(input)))){
+  turns.push({role:'assistant',content:direct.calendar?'Review your Google Calendar event.':'Review your task.',action:direct})
+  updateChat()
+  return
+ }
+ let context,task,answer
+ chatDraft=cloudMode?{}:null
+ try{
+  context=workChat(input)||taskConversation(input)
+  task=context.task
+  answer=context.answer||(context.updated?taskSentence(task):personalAction(input))
+  if(chatDraft?.record){
+   const {record,original}=chatDraft
+   const content=record.section&&!record.exactDate?'The exact date is unknown. Does this reminder date work for you?':!record.time?'What time should I remind you? You can also save without a time.':'Does this look right?'
+   turns.push({role:'assistant',content,action:{record,original,state:'draft',editing:!record.time}})
+   updateChat()
+   return
+  }
+ }finally{chatDraft=null}
  if(!task&&answer?.startsWith('Already in Tasks'))task=group('Task').find(x=>answer.includes('“'+x.title+'” for '+x.date)&&!x.done)
  if(queue!==previousWrite){
   const created=data[0]!==previousFirst&&data[0]?.kind==='Task'?data[0]:null

@@ -497,6 +497,7 @@ function taskConversation(input){
   if(match){
    const time=match[3]?readWhen(input).time:match[2]&&+match[1]<24&&+match[2]<60?match[1].padStart(2,'0')+':'+match[2]:''
    if(!time||new Date(task.date+'T'+time)<=new Date())return {answer:'Which upcoming time should I use? Please include AM or PM.',task}
+   if(chatDraft){chatDraft.record={...task,time};chatDraft.original=task;return {answer:'Review time'}}
    task.time=time
    save()
    return {task,updated:true}
@@ -595,6 +596,12 @@ function workChat(input){
  const provider=/go\s*dad+y/i.test(w.subject)?'GoDaddy':''
  const title=domain?'Renew '+w.name+(provider?' at '+provider:''):w.name+' · '+w.subject
  const record={kind:'Task',id:existing?.id||crypto.randomUUID(),section:w.section,workKey,title,workMonth:w.month,exactDate:w.exact||'',provider,date:reminder||'',time:readWhen(input).time||readWhen(w.subject).time||''}
+ if(chatDraft){
+  record.date=reminder||(w.month+'-01'<day?day:w.month+'-01')
+  chatDraft.record=record
+  chatDraft.original=existing
+  return {answer:'Review work'}
+ }
  if(!reminder)record.time=''
  if(existing)data=data.map(x=>x===existing?record:x)
  else data.unshift(record)

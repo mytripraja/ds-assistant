@@ -20,7 +20,7 @@ with sync_playwright() as p:
  t.route('**/api/speech',speech)
  t.route('**/api/chat',lambda r:r.fulfill(json={'answer':'Fine'}))
  t.route('**/fixture',lambda r:r.fulfill(content_type='text/html;charset=utf-8',body='<main></main>'));t.goto('http://127.0.0.1:%s/fixture'%srv.server_port)
- t.set_content("""<main><div id=history></div><div id=clipBar></div><textarea id=chatInput></textarea><select id=speechLang><option>auto</option></select><button onclick="startHandsFree()">Start</button></main><script>let locked=false,page='Chat',chatBusy=false,provider='Groq',googleOK=true,listener,turns=[];const $=s=>document.querySelector(s);function stopAudio(){listener?.abort()}</script>""")
+ t.set_content("""<main><div id=history></div><div id=clipBar></div><textarea id=chatInput></textarea><select id=speechLang><option>auto</option></select><button onclick="startHandsFree()">Start</button></main><script>let autoRead=false,locked=false,page='Chat',chatBusy=false,provider='Groq',googleOK=true,listener,turns=[];const $=s=>document.querySelector(s);function stopAudio(){listener?.abort()}</script>""")
  for f in ['laptop.js','services.js']: t.add_script_tag(url='/'+f)
  t.evaluate('''const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia=async o=>{const s=await gum(o);window.track=s.getAudioTracks()[0];return s};void 0''')
  t.evaluate('''window.scores=[];const detect=localSpeechDetector;localSpeechDetector=(signal,report)=>detect(signal,p=>{scores.push(p);report(p)});void 0''')

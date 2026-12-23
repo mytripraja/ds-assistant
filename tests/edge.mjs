@@ -52,9 +52,21 @@ for(const language of ['ta','en','auto']){
  const req=new Request('https://test.local/api/speech',{method:'POST',headers:{'Content-Type':'audio/webm;codecs=opus','X-DS-Language':language},body:new Uint8Array(1500)})
  assert.equal(await transcribe(req,{GROQ_API_KEY:'fake'},async(url,options)=>{
   assert.equal(url,'https://api.groq.com/openai/v1/audio/transcriptions')
-  assert.equal(options.body.get('language'),language==='auto'?null:language)
+  assert.equal(options.body.get('language'),'en')
+  assert.match(options.body.get('prompt'),/DS Assistant/)
+  assert.equal(options.body.get('temperature'),'0')
+  assert.equal(options.body.get('model'),'whisper-large-v3')
   assert.equal(options.body.get('file').size,1500)
   assert.equal(options.redirect,'manual')
   return Response.json({text:'Hello, how are you?'})
  }),'Hello, how are you?')
+}
+for(const provider of ['Groq','Gemini']){
+ const stream=await ask(provider,'hello',{GROQ_API_KEY:'fake',GEMINI_API_KEY:'fake'},async(url,options)=>{
+  if(provider==='Gemini')assert.match(url,/streamGenerateContent/)
+  else assert.equal(JSON.parse(options.body).stream,true)
+  const raw=['DS ','ready'].map(text=>'data: '+JSON.stringify(provider==='Gemini'?{candidates:[{content:{parts:[{text}]}}]}:{choices:[{delta:{content:text}}]})+'\n\n').join('')+'data: [DONE]\n\n'
+  return new Response(new ReadableStream({start(c){for(const b of new TextEncoder().encode(raw))c.enqueue(Uint8Array.of(b));c.close()}}),{headers:{'Content-Type':'text/event-stream'}})
+ },true)
+ assert.deepEqual((await new Response(stream).text()).trim().split('\n').map(x=>JSON.parse(x)),[{text:'DS '},{text:'ready'},{done:true}])
 }

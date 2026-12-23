@@ -3,7 +3,7 @@ let data=[],page=cloudMode?'Chat':'Today',company='Dad',day='',month='',period='
 const tabs=[...(cloudMode?['Connections']:[]),'Today','Chat','Inbox','Transfer','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
 function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render();syncMeals()}
 function go(p){if(page==='Billing')clearBillFiles();if(p!=='Rent')endRentReport();stopAudio();page=p;reply='';render();window.scrollTo?.(0,0);document.querySelector?.('nav .on')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
-function add(x){if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
+function add(x){if(x.kind==='Task'&&typeof chatDraft!=='undefined'&&chatDraft){chatDraft.record={...x,id:crypto.randomUUID()};return}if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
 function file(name,s,type='text/plain'){if(typeof Phone!=='undefined')return Phone.saveFile(name,s);let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 function calendar(t,d,repeat='',time){
 if(!confirm('Export a calendar event? Your calendar provider may sync its contents.'))return

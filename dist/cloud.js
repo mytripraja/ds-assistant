@@ -61,6 +61,12 @@ function deviceSnapshot(){
 }
 function openSnapshot(v,base){
  if(cloudMode&&typeof turns!=="undefined")turns=Array.isArray(v.chat)?v.chat:[]
+ if(cloudMode&&typeof turns!=='undefined')for(const t of turns){
+  if(t.action?.state==='pending'){
+   t.action.state='failed'
+   t.content='Verification was interrupted. Check the saved item or retry.'
+  }
+ }
  phrasePairs=v.phrasePairs||[];syncRoot=base;clocks=v.clocks||{}
  data=Array.isArray(v)?v:v.records
  previous=snapshotMap(data)
@@ -95,11 +101,13 @@ async function decryptCloud(k,p){
  return v
 }
 async function api(path,method='GET',body){
- const r=await fetch('/api/'+path,{...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&['status','chat'].includes(path)?{signal:AbortSignal.timeout(path==='chat'?45000:10000)}:{}),method,headers:{...(edgeHost&&sessionStorage.dsToken?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
+ const r=await fetch('/api/'+path,{...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&['status','chat','vault'].includes(path)?{signal:AbortSignal.timeout(path==='chat'?45000:10000)}:{}),method,headers:{...(edgeHost&&sessionStorage.dsToken?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
  if(edgeHost&&r.status===401){
   sessionStorage.removeItem('dsToken')
   if(!locked)showGoogle('Google sign-in required',false)
  }
+ if(path==='chat'&&r.status===200&&r.headers?.get('content-type')?.includes('application/x-ndjson'))return readReply(r,showPartial)
+ if(path==='vault'&&r.status!==200)throw Object.assign(Error('Vault request failed'),{status:r.status})
  const v=await r.json()
  if(!r.ok)throw Object.assign(Error(v.error||'Unavailable'),{status:r.status})
  return v
@@ -147,6 +155,7 @@ async function syncNow(){
     const encrypted=await encryptCloud(k,salt,combined)
     if(!valid()||before!==JSON.stringify(data))return
     tag=(await api('vault','PUT',{etag,payload:encrypted})).etag
+    if(!tag)throw Error('Missing receipt')
    }
    if(!valid()||before!==JSON.stringify(data))return
    if(changed){
@@ -160,6 +169,7 @@ async function syncNow(){
    savedClocks=JSON.stringify(clocks);lastTag=tag
   }
   statusText('Synced · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))
+  return true
  }catch(e){
   if(valid())statusText(e.name==='OperationError'?'Passphrases differ · sync paused':e.status===409?'Retrying changes…':e.status===401?'Sign in again':e.status?'Sync error · '+e.message:'Offline · changes pending')
  }finally{syncBusy=false;if(valid())planSync(savedClocks===JSON.stringify(clocks)?45000:12000)}
@@ -188,8 +198,12 @@ async function sendCloud(message,selected=provider,spoken=false){
   }
   if(history)message=history+'Follow-up: '+message
  }
- let ready=false
- try{ready=(await api('status')).ai}catch{}
+ let ready=edgeHost&&googleOK
+ if(!ready){
+  chatBusy=true
+  try{ready=(await api('status')).ai}catch{}
+  finally{chatBusy=false}
+ }
  if(!ready){
   if(!locked){
    turns.push({role:'assistant',content:edgeHost?'Sign in with Google again or check the Worker secrets. Your message stayed here.':'No cloud AI key is configured. Your message stayed here. To use ChatGPT, copy the question and open ChatGPT above.'})
@@ -198,11 +212,11 @@ async function sendCloud(message,selected=provider,spoken=false){
   return
  }
  if(locked||!confirm((include?'Send the text below to ':'Send only this message to ')+selected+'? Check for private details.\n\n'+message))return
- chatBusy=true;updateChat()
+ chatBusy=true;updateChat();showPartial("Thinking…")
  try{
   const instruction='Reply in English only. '
   const prompt=new TextEncoder().encode(instruction+message).length<=1200?instruction+message:message
-  const send=()=>api('chat','POST',{message:prompt,provider:selected})
+  const send=()=>api('chat','POST',{message:prompt,provider:selected,stream:true})
   let a
   try{a=await send()}catch(error){
    if(!/service error \(50[234]\)/i.test(error.message)&&error.status!==503)throw error
@@ -214,9 +228,41 @@ async function sendCloud(message,selected=provider,spoken=false){
     return
    }
   }
-  if(!locked){turns.push({role:'assistant',content:a.answer?.trim()||'Empty reply. Try again or select another provider.',source:selected});if(page==='Chat'&&!document.hidden&&(spoken||autoRead))readLast()}
+  if(!locked){turns.push({role:'assistant',content:a.answer?.trim()||'Empty reply. Try again or select another provider.',source:selected});if(page==='Chat'&&!document.hidden&&(spoken||autoRead)&&a.answer?.length<=320)readLast()}
  }catch(e){
   if(!locked)turns.push({role:'assistant',content:edgeHost?(e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
  }finally{chatBusy=false;updateChat()}
 }
 if(hosted)window.addEventListener('online',()=>planSync(500))
+
+async function readReply(response,onText){
+ const reader=response.body.getReader(),decoder=new TextDecoder()
+ let pending='',answer='',finished=false
+ while(true){
+  const {done,value}=await reader.read()
+  if(done)break
+  const lines=(pending+decoder.decode(value,{stream:true})).split('\n')
+  pending=lines.pop()
+  for(const line of lines){
+   if(!line)continue
+   const event=JSON.parse(line)
+   if(event.done)finished=true
+   if(event.text){answer+=event.text;onText(answer)}
+  }
+ }
+ if(!finished||!answer.trim())throw Error('Incomplete reply')
+ return {answer}
+}
+function showPartial(text){
+ if(locked||page!=='Chat')return
+ const history=$('#history')
+ if(!history?.querySelector)return
+ let row=history.querySelector('[data-partial]')
+ const follow=history.scrollHeight-history.clientHeight-history.scrollTop<90
+ if(!row){
+  row=document.createElement('article');row.className='assistant';row.dataset.partial='true'
+  history.append(row)
+ }
+ row.textContent=text
+ if(follow)history.scrollTop=history.scrollHeight
+}
