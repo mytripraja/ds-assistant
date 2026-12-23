@@ -29,5 +29,27 @@ window.dsHeard('I bought lunch for two hundred rupees')
 assert.equal(group('Expense')[0].amount,'200')
 assert.equal(scheduled[1].done,true)
 await queue
+for(const input of ['hi what can you do','what are the thing you can manage','What can you manage?']){
+ assert.match(personalAction(input),/tasks, notes and expenses/)
+}
+assert.match(personalAction('Add a task to call the supplier tomorrow'),/Task saved/)
+assert.match(personalAction('Show my tasks for tomorrow'),/call the supplier/)
+assert.match(personalAction('Note: Order packing boxes'),/Notepad/)
+assert.match(personalAction('Show my notes'),/Order packing boxes/)
+assert.match(personalAction('Review spending'),/recorded expenses/)
+await queue
+go('Chat')
+let attempts=0
+global.confirm=()=>true
+api=async(path,method,body)=>{
+ if(path==='status')return {ai:true}
+ assert.equal(body.provider,'Gemini')
+ assert.match(body.message,/English only/)
+ if(++attempts===1)throw Object.assign(Error('Gemini service error (503). Retry later.'),{status:502})
+ return {answer:'Recovered'}
+}
+await sendCloud('Explain rain','Gemini')
+assert.equal(attempts,2)
+assert.equal(turns.at(-1).content,'Recovered')
 console.log('Voice bridge and reminders passed');process.exit()
 })().catch(e=>{console.error(e);process.exit(1)})`)

@@ -73,8 +73,36 @@ function mealAction(s){
  if(a.ids.length||a.routine){lastAction=a;save()}
  return result.join(' ')
 }
+function deskBasics(input){
+ const q=input.toLowerCase().replace(/^(?:hi|hey|hello)[ ,.!]+/,'').replace(/[?.!]+$/,'').trim()
+ if(/^(?:help|what (?:all )?can (?:you|ds) (?:do|manage|handle|help with)(?: for me)?|what (?:are (?:all )?the )?things? (?:you can|can you) (?:do|manage|handle)|what are your (?:features|capabilities)|how can you help(?: me)?)$/.test(q)){
+  return [
+   'I can manage tasks, notes and expenses here in DS, even when cloud chat is down.',
+   'Try “Add a task to call the supplier tomorrow”, then “Show my tasks”.',
+   'Say “Note: Order packing boxes” or “Show my notes”.',
+   'Try “Daily report” for spending or “My day” for deadlines and routines.',
+   'Open Connections to check linked accounts. I can’t send payments or change ad campaigns from chat.'
+  ].join('\n')
+ }
+ if(/^(?:plan my day|what is on my schedule today|show my day)$/.test(q))return briefing()
+ if(/^(?:review spending|show (?:my )?(?:spending|expenses) today|how much did i spend)$/.test(q))return dailyReview()
+ const list=q.match(/^(?:(?:show(?: me)?|list|what are|read)(?: all)? )?(?:my )?(?:pending |open )?(tasks|notes)(?: for (today|tomorrow))?$/)
+ if(list){
+  const tasks=list[1]==='tasks'
+  const date=list[2]==='tomorrow'?offsetDate(day,1):day
+  const items=(tasks?group('Task'):[...group('Memo'),...group('Note')]).filter(x=>(!tasks||!x.done)&&(!list[2]||x.date===date))
+  if(tasks)items.sort((a,b)=>((a.date||'')+(a.time||'99')).localeCompare((b.date||'')+(b.time||'99')))
+  else items.sort((a,b)=>(b.date||'').localeCompare(a.date||''))
+  const label=tasks?'Open tasks':'Notes'
+  return [label+' ('+items.length+')',...items.slice(0,10).map(x=>[x.date,x.time,x.title].filter(Boolean).join(' · ')),items.length>10?'Open '+(tasks?'Tasks':'Planner → Notepad or Notes')+' for the full list.':''].filter(Boolean).join('\n')
+ }
+}
 function personalAction(s){
  s=stripGreeting(s).replace(/^please[, ]+/i,'')
+ const basic=deskBasics(s)
+ if(basic)return basic
+ s=s.replace(/^(?:add|create) (?:a )?task(?: to|:)?\s+(.+)/i,'remind me to $1')
+    .replace(/^(?:add|save|create) (?:a )?note[: ]+(.+)/i,'note $1')
  const timed=s.match(/^(?:naalaiku|naalaikku|naalai|நாளை) (kaalai|kalai|காலை|maalai|malai|மாலை) (\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (?:manikku|maniku|மணிக்கு) (.+?) (?:remind pannu|நினைவூட்டு)[.!]?$/i)
  if(timed){
   const when=timed[2]+(/^(kaalai|kalai|காலை)$/i.test(timed[1])?' am':' pm')
@@ -152,8 +180,8 @@ function briefing(tomorrow=false){
 }
 function localAssistant(text){
  const s=text.trim().replace(/[.?!]+$/,'')
- if(/^(?:(?:hello|hi|hey|vanakkam|வணக்கம்|ஹலோ)(?:[, ]+(?:ds|d s))?[, ]*)?(?:how (?:are|r) (?:you|u)(?: today)?|eppadi (?:irukka|irukkinga|irukeenga)|எப்படி இருக்கீங்க|எப்படி இருக்கிறீர்கள்)$/i.test(s))return 'I’m doing well, thanks! Naan nalla irukken. How can I help?'
- if(/^(?:hello|hi|hey|vanakkam|வணக்கம்|ஹலோ)$/i.test(s))return 'Vanakkam! I’m listening. Try “my day” or “today’s expenses”.'
+ if(/^(?:(?:hello|hi|hey|vanakkam|வணக்கம்|ஹலோ)(?:[, ]+(?:ds|d s))?[, ]*)?(?:how (?:are|r) (?:you|u)(?: today)?|eppadi (?:irukka|irukkinga|irukeenga)|எப்படி இருக்கீங்க|எப்படி இருக்கிறீர்கள்)$/i.test(s))return 'I’m doing well, thanks! How can I help?'
+ if(/^(?:hello|hi|hey|vanakkam|வணக்கம்|ஹலோ)$/i.test(s))return 'Hello! I’m listening. Try “my day” or “today’s expenses”.'
  if(/^(?:what (?:are my tasks|do i need to do) today|tell me about my day|show my tasks for today|innaikku enna velai|இன்னைக்கு என்ன வேலை)$/i.test(s))return briefing()
  if(/^(?:how much have i spent today|innaikku evlo selavu|இன்னைக்கு எவ்வளவு செலவு)$/i.test(s))return money(total(group('Expense').filter(x=>x.date===day)))+' spent today.'
  if(!s)return 'I’m here. How can I help?'

@@ -189,7 +189,20 @@ async function sendCloud(message,selected=provider,spoken=false){
  if(locked||!confirm((include?'Send this answer and follow-up to ':'Send only this message to ')+selected+'? Check for private details.\n\n'+message))return
  chatBusy=true;updateChat()
  try{
-  const a=await api('chat','POST',{message,provider:selected})
+  const instruction='Reply in English only. '
+  const prompt=new TextEncoder().encode(instruction+message).length<=1200?instruction+message:message
+  const send=()=>api('chat','POST',{message:prompt,provider:selected})
+  let a
+  try{a=await send()}catch(error){
+   if(!/service error \(50[234]\)/i.test(error.message)&&error.status!==503)throw error
+   await new Promise(resolve=>setTimeout(resolve,850))
+   if(locked||page!=='Chat')return
+   try{a=await send()}catch(retry){
+    if(!/service error \(50[234]\)/i.test(retry.message)&&retry.status!==503)throw retry
+    turns.push({role:'assistant',content:selected+' is temporarily unavailable. Try “My day”, “Show my tasks” or “Daily report” here, or select '+(selected==='Gemini'?'Groq':'Gemini')+' and resend your question.'})
+    return
+   }
+  }
   if(!locked){turns.push({role:'assistant',content:a.answer?.trim()||'Empty reply. Try again or select another provider.',source:selected});if(page==='Chat'&&!document.hidden&&(spoken||autoRead))readLast()}
  }catch(e){
   if(!locked)turns.push({role:'assistant',content:edgeHost?(e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
