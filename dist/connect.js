@@ -164,7 +164,22 @@ async function askBrain(spoken=false){
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
  if(cloudMode&&requestService(s))return
  turns.push({role:'user',content:s})
- const answer=personalAction(s.replace(/\s+/g,' '))
+ const previousWrite=queue,previousFirst=data[0]
+ let answer=personalAction(s.replace(/\s+/g,' '))
+ if(queue!==previousWrite){
+  const created=data[0]!==previousFirst&&data[0]?.kind==='Task'?data[0]:null
+  chatBusy=true
+  try{
+   if(!await queue){
+    if(created)data=data.filter(x=>x.id!==created.id)
+    answer='Save failed. Check storage and close other DS tabs before retrying.'
+   }
+  }finally{chatBusy=false}
+  if(locked)return
+ }
+ if(!answer&&/\b(tasks?|reminders?|to.do list)\b/i.test(s)&&/\b(add|create|save|set|schedule|delete|move|update|reschedule|remove|mark)\b/i.test(s)){
+  answer='No task changed. Try “Add a task to visit the office tomorrow” or open Tasks to edit an entry.'
+ }
  if(answer){
   turns.push({role:'assistant',content:answer})
   turns=turns.slice(-10)

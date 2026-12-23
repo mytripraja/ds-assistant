@@ -1,6 +1,7 @@
 const fs=require('node:fs'),assert=require('node:assert/strict')
 let heard=false,scheduled
-const localStorage={removeItem(k){delete this[k]},mealAlerts:'on'},elements={},document={querySelector:s=>elements[s]??={},addEventListener(){}},window={},alert=s=>{throw Error(s)},confirm=()=>true
+const localStorage={removeItem(k){delete this[k]},mealAlerts:'on'},elements={},document={querySelector:s=>elements[s]??={},addEventListener(){}},window={},confirm=()=>true
+let alert=s=>{throw Error(s)}
 global.Phone={pending:()=>'',hear:()=>{heard=true},cancel(){},mealSchedule:s=>{scheduled=JSON.parse(s)},microphone:()=>true,notifications:()=>true,speakText(){}}
 const source=['cloud','design','vault','desk','vehicle','phone','laptop','connect','actions','app'].map(x=>fs.readFileSync('dist/'+x+'.js','utf8')).join('\n')
 eval(source+'\n'+`;(async()=>{
@@ -39,6 +40,34 @@ assert.match(personalAction('Show my notes'),/Order packing boxes/)
 assert.match(personalAction('Review spending'),/recorded expenses/)
 await queue
 go('Chat')
+async function typeChat(value){
+ Object.assign($('#chatInput'),{value,dataset:{}})
+ await askBrain()
+ return turns.at(-1).content
+}
+const visit='in tomorrow task add i want to visit panchaite office'
+assert.match(await typeChat(visit),/Saved in Tasks/)
+assert.match(await typeChat(visit),/Already in Tasks/)
+const tomorrow=offsetDate(day,1)
+data=[];locked=true
+await $('#unlock').onsubmit(e)
+await queue
+go('Tasks')
+assert.match($('main').innerHTML,/visit panchaite office/)
+assert.equal(group('Task').filter(t=>t.title==='visit panchaite office'&&t.date===tomorrow).length,1)
+go('Chat')
+assert.match(await typeChat('hi what is my tomorrow plan'),/visit panchaite office/)
+assert.match(await typeChat("What's my plan for tomorrow?"),/visit panchaite office/)
+assert.doesNotMatch(await typeChat("Show my plan for today"),/visit panchaite office/)
+assert.match(await typeChat('Move my tasks to Friday'),/No task changed/)
+const previousStorage=localStorage.ds
+localStorage.ds='other tab'
+const oldAlert=alert
+alert=()=>{}
+assert.match(await typeChat('Tomorrow add a task to check storage'),/Save failed/)
+assert(!group('Task').some(x=>x.title==='check storage'))
+alert=oldAlert
+localStorage.ds=previousStorage
 let attempts=0
 global.confirm=()=>true
 api=async(path,method,body)=>{

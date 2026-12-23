@@ -97,9 +97,30 @@ function deskBasics(input){
   return [label+' ('+items.length+')',...items.slice(0,10).map(x=>[x.date,x.time,x.title].filter(Boolean).join(' · ')),items.length>10?'Open '+(tasks?'Tasks':'Planner → Notepad or Notes')+' for the full list.':''].filter(Boolean).join('\n')
  }
 }
+// Resolve schedule questions against the unlocked desk, never a model's memory.
+function scheduleRequest(input){
+ const s=input.replace(/^(?:hi|hey|hello)[, !]+/i,'').replace(/^(?:please |can you |could you )/i,'').replace(/[.!?]+$/,'').trim()
+ const query=s.toLowerCase().replace(/['’]s\b/g,'').replace(/^what (?:is|are) /,'what ')
+ const plan=query.match(/^(?:(?:what|whats|show|tell|list|read)(?: me)? )?(?:my |the )?(?:(today|tomorrow) (?:plan|schedule|tasks?|plans|agenda)|(?:plans?|schedule|agenda|tasks?|day)(?: for)? (today|tomorrow))$/)
+ if(plan)return briefing((plan[1]||plan[2])==='tomorrow')
+ const front=s.match(/^(?:(?:in|for|on) )?(today|tomorrow)(?:['’]s)?[, ]+(?:tasks? (?:add|create)|(?:add|create)(?: a)? task)(?: to)?[: ,]+(.+)$/i)
+ const after=s.match(/^(?:add|create)(?: a)? task (?:for |on )?(today|tomorrow)[: ,]+(.+)$/i)
+ const tail=s.match(/^add (.+?) to (?:my )?(today|tomorrow)(?:['’]s)? task(?: list|s)?$/i)
+ if(!front&&!after&&!tail)return
+ const dateWord=(front||after)?.[1]||tail[2]
+ const details=((front||after)?.[2]||tail[1]).replace(/^i (?:want|need|have) to /i,'').trim()
+ const {time}=readWhen(details)
+ const title=(time?details.replace(/(?:^| )(?:at )?\d{1,2}(?:[:.]\d{2})?\s*[ap]\.?m$/i,''):details).trim()
+ if(!title||/\b(today|tomorrow|yesterday|next week)\b|\d{4}-\d\d-\d\d/i.test(details))return 'Please give one date and a task name. Nothing saved.'
+ const date=/tomorrow/i.test(dateWord)?offsetDate(day,1):day
+ const label='“'+title+'” for '+date+(time?' at '+time:'')
+ if(group('Task').some(x=>!x.done&&x.date===date&&(x.time||'')===time&&x.title.toLowerCase()===title.toLowerCase()))return 'Already in Tasks · '+label
+ add({kind:'Task',title,date,time})
+ return 'Saved in Tasks · '+label
+}
 function personalAction(s){
  s=stripGreeting(s).replace(/^please[, ]+/i,'')
- const basic=deskBasics(s)
+ const basic=scheduleRequest(s)||deskBasics(s)
  if(basic)return basic
  s=s.replace(/^(?:add|create) (?:a )?task(?: to|:)?\s+(.+)/i,'remind me to $1')
     .replace(/^(?:add|save|create) (?:a )?note[: ]+(.+)/i,'note $1')

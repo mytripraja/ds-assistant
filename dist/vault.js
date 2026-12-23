@@ -11,8 +11,8 @@ let cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,snapshot)
 if(localStorage.ds!==revision)throw Error()
 let record=JSON.stringify({iv:[...iv],cipher:[...bytes(cipher)],salt:[...salt]})
 localStorage.ds=record;revision=record
-localStorage.removeItem('daybook');planSync()
-}).catch(()=>alert('Save failed. Check storage or close other DS tabs. Recent changes may be lost.'))
+localStorage.removeItem('daybook');planSync();return true
+}).catch(()=>{alert('Save failed. Check storage or close other DS tabs. Recent changes may be lost.');return false})
 }
 let salt=revision?bytes(JSON.parse(revision).salt):crypto.getRandomValues(bytes(16))
 async function checkNewDevice(){

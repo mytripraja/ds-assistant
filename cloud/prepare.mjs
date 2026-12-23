@@ -13,7 +13,7 @@ await import('./public.mjs')
 
 // Refresh cached connection controls whenever their source changes.
 import {createHash} from 'node:crypto'
-const scripts=['services.js','laptop.js','actions.js','cloud.js']
+const scripts=['services.js','laptop.js','actions.js','cloud.js','connect.js','vault.js']
 const hash=createHash('sha256')
 for(const script of scripts)hash.update(await readFile('.web/'+script))
 const revision=hash.digest('hex').slice(0,16)
