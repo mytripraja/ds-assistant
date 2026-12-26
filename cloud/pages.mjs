@@ -4,7 +4,8 @@ export default {
  async fetch(request,env){
   const {pathname,origin}=new URL(request.url)
   if(pathname==='/api/whatsapp/webhook'&&['GET','POST'].includes(request.method)){
-   return fetch(backend+pathname+new URL(request.url).search,{method:request.method,headers:{'x-hub-signature-256':request.headers.get('x-hub-signature-256')||''},body:request.body,redirect:'error'})
+   const result=await fetch(backend+pathname+new URL(request.url).search,{method:request.method,headers:{'x-hub-signature-256':request.headers.get('x-hub-signature-256')||''},body:request.method==='POST'?request.body:undefined,redirect:'manual'})
+   return result.status>=300&&result.status<400?new Response(null,{status:502}):result
   }
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
@@ -39,7 +40,7 @@ export default {
     const q=await request.clone().json().catch(()=>null)
     if(['schedule','cancel'].includes(q?.action)){
      if(q.approved!==true||!q.operation)return Response.json({error:'Confirm the reviewed post first.'},{status:400})
-     const receipt=await fetch(backend+'/api/claim',{method:'POST',headers,redirect:'error',body:JSON.stringify({id:q.operation})})
+     const receipt=await fetch(backend+'/api/claim',{method:'POST',headers,redirect:'manual',body:JSON.stringify({id:q.operation})})
      if(receipt.status!==200||(await receipt.json()).id!==q.operation)return Response.json({error:'Already attempted or unavailable. Check the Postiz queue.'},{status:409})
     }
     return socialSchedule(request,env)
@@ -236,7 +237,7 @@ async function socialSchedule(request,env){
   const base=env.POSTIZ_API_URL.replace(/\/$/,'')
   if(new URL(base).protocol!=='https:')throw Error()
   const call=async(path,method='GET',body)=>{
-   const r=await fetch(base+path,{method,redirect:'error',headers:{Authorization:env.POSTIZ_API_KEY,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
+   const r=await fetch(base+path,{method,redirect:'manual',headers:{Authorization:env.POSTIZ_API_KEY,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
    if(!r.ok)throw Error()
    if(method==='DELETE'){
     if(r.status===204)return {}

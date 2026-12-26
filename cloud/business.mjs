@@ -62,7 +62,7 @@ export async function business(req,env,route){
   const lead=await decrypt(row,key)
   if(lead.phoneId!==env.WA_PHONE_ID||lead.from!==q.to||q.test!==(env.WA_MODE!=='live')||Date.now()-lead.at>=86400000||Date.now()<lead.at)return response({error:'Recipient changed or the free 24-hour service window closed. Refresh Leads.'},409)
   if(!/^[a-f0-9-]{36}$/.test(q.operation)||!await box.claim(q.operation))return response({error:'Already attempted. Verify delivery first.'},409)
-  const r=await fetch('https://graph.facebook.com/v25.0/'+env.WA_PHONE_ID+'/messages',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.WA_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:lead.from,context:{message_id:lead.mid},text:{body:q.text}})})
+  const r=await fetch('https://graph.facebook.com/v25.0/'+env.WA_PHONE_ID+'/messages',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+env.WA_TOKEN,'Content-Type':'application/json'},body:JSON.stringify({messaging_product:'whatsapp',type:'text',to:lead.from,context:{message_id:lead.mid},text:{body:q.text}})})
   const result=await r.json(),id=result.messages?.[0]?.id
   if(!r.ok||result.error||typeof id!=='string'||!id.startsWith('wamid.')||result.contacts?.[0]?.wa_id!==lead.from)return response({error:'WhatsApp acceptance unverified. Check the number and messaging permission.'},502)
   return response({id,test:env.WA_MODE!=='live'})

@@ -83,3 +83,13 @@ for(const identifier of ['facebook','instagram','x','reddit']){
  assert.equal(received.type,'schedule')
  assert.equal((await sendPost({approved:true,operation:crypto.randomUUID(),action:'cancel',id:'example'})).status,200)
 }
+for(const method of ['GET','POST']){
+ globalThis.fetch=async(url,opts)=>{
+  assert.equal(opts.redirect,'manual')
+  assert.equal(new URL(url).search,'?hub.challenge=123')
+  assert.equal(opts.headers['x-hub-signature-256'],'sandbox')
+  if(method==='GET')assert.equal(opts.body,undefined)
+  return new Response('{}',{status:403})
+ }
+ assert.equal((await pages.fetch(new Request(host+'/api/whatsapp/webhook?hub.challenge=123',{method,headers:{'x-hub-signature-256':'sandbox'}}),{})).status,403)
+}
