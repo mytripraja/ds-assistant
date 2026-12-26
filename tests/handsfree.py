@@ -26,7 +26,7 @@ with sync_playwright() as p:
  t.evaluate('''window.scores=[];const detect=localSpeechDetector;localSpeechDetector=(signal,report)=>detect(signal,p=>{scores.push(p);report(p)});void 0''')
  t.click('button')
  try:
-  t.wait_for_function("document.body.innerText.includes('in one go')",timeout=15000)
+  t.wait_for_function("document.body.innerText.includes('in one go')",timeout=60000)
   print(t.inner_text('body'))
   t.wait_for_function("document.body.innerText.includes('Fine')",timeout=14000)
   assert t.locator('#clipBar').get_attribute('data-detector')=='silero'

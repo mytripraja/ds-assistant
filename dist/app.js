@@ -2,10 +2,10 @@ const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').re
 let data=[],page=cloudMode?'Chat':'Today',company='Dad',day='',month='',period='',reply=''
 const tabs=[...(cloudMode?['Connections']:[]),'Today','Chat','Inbox','Transfer','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
 function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render();syncMeals()}
-function go(p){if(p!=='Chat'&&typeof disableMode==='function'&&voiceMode.on)disableMode();if(page==='Billing')clearBillFiles();if(p!=='Rent')endRentReport();stopAudio();page=p;reply='';render();window.scrollTo?.(0,0);document.querySelector?.('nav .on')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
+function go(p){if(p!=='Chat'&&typeof disableMode==='function'&&voiceMode.on)disableMode();if(page==='Billing')clearBillFiles();if(p!=='Rent')endRentReport();stopAudio();page=p;syncRoute();reply='';render();window.scrollTo?.(0,0);document.querySelector?.('nav .on')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
 function add(x){
  if(cloudMode&&!chatDraft&&['Domain','Rent','Request'].includes(x.kind))return reviewWork({Domain:'Domains',Rent:'Rent',Request:'Billing'}[x.kind],x)
- if(x.kind==='Task'&&typeof chatDraft!=='undefined'&&chatDraft){chatDraft.record={...x,id:crypto.randomUUID()};return}if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
+ if(['Task','Event','Memo','Note'].includes(x.kind)&&typeof chatDraft!=='undefined'&&chatDraft){chatDraft.record={...x,id:crypto.randomUUID()};return}if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
 function file(name,s,type='text/plain'){if(typeof Phone!=='undefined')return Phone.saveFile(name,s);let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 function calendar(t,d,repeat='',time){
 if(!confirm('Export a calendar event? Your calendar provider may sync its contents.'))return
@@ -28,6 +28,7 @@ if(page==='Today')html='<h1>Good '+(now.getHours()<12?'morning':now.getHours()<1
 if(page==='Today')html=html.replace('<h2>Monthly','<h2>Due through today · '+tasks.filter(x=>x.date&&x.date<=day).length+'</h2>'+rows(tasks.filter(x=>x.date&&x.date<=day))+'<h2>Monthly').replace('Up next','Upcoming').replace(/<h2>Upcoming<\/h2>[\s\S]*$/,'<h2>Upcoming</h2>'+rows(tasks.filter(x=>x.date>day)))
 if(page==='Today')html+='<h2>Web search</h2><div class=row><input id=query autocomplete=off placeholder="Public information only">'+button('Review search','searchWeb()')+'</div>'
 if(page==='Notes')html+='<p>Temporary notes expire after 24 hours. DS removes expired notes when open and unlocked.</p>'+form('Note','Quick note')+'<button id=record onclick="memo()">Record a voice memo</button>'+rows(data.filter(x=>x.kind==='Note'))
+if(cloudMode&&page==='Notes')html+='<h2>Planner notepad</h2>'+rows(group('Memo'))
 if(page==='Tasks')html+='<p>Choose a date and optional time. Enable alerts under Routines.</p>'+form('Task','What needs doing?').replace('<button','<label>Alert time<input type=time name=time value=09:00></label><button').replace('<input required','<select name=kind><option>Task</option><option>Important</option><option>Bill</option><option>Insurance</option></select><input required')+'<div id=taskRows>'+taskRows()+'</div>'
 if(page==='Billing')html+='<select onchange="clearBillFiles();company=this.value;render()">'+companies.map(c=>'<option '+(company===c?'selected':'')+'>'+c+'</option>').join('')+'</select>'+billPanel()+'<h2>Billing requests</h2>'+form('Request','Paste WhatsApp message or order')+rows(bills.filter(x=>x.kind==='Request'))+'<h2>Price history</h2>'+form('Price','Item and unit',true)+'<input placeholder="Find item" oninput="prices(this.value)"><section id=prices></section><h2>Auditor handoff</h2><p>Select invoice PDFs from Vyapar. Review each file before sharing.</p><input type=file multiple accept="application/pdf" onchange="prepare(this.files)"><section id=files></section>'
 if(page==='Expenses')html+=reviewCard()+form('Expense','Expense description',true)+'<h2>Daily report</h2><input type=date value="'+period+'" onchange="if(this.value){period=this.value;render()}"><div class=card><strong>'+money(total(list))+'</strong>'+['UPI','Cash','Card','Other'].map(m=>m+' '+money(total(list.filter(x=>x.method===m)))).join(' · ')+'</div>'+rows(list)+button('Download daily report','report()')
@@ -86,3 +87,18 @@ render()}
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='unlock'||locked)return;if(e.target.dataset.desk)return submitDesk(e.target);let f=e.target,kind=f.dataset.kind,x=Object.fromEntries(new FormData(f));x.title=x.title.trim();if(!x.title||locked)return;if(kind==='Ask')return ask(x.title);if(kind==='Task'&&['Task','Important','Bill','Insurance'].includes(x.kind))kind=x.kind;if(['Price','Request'].includes(kind))x.company=company;if(kind==='Expense')period=x.date;add({...x,kind})})
 gate()
 if(!portableDS&&typeof Phone==='undefined'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>console.warn('Offline shell unavailable'))
+
+function activeRoute(){
+ const name=location.hash.slice(1).toLowerCase()
+ if(name==='rent-link')return 'Rent'
+ if(name==='devices')return 'Transfer'
+ return [...tabs,...Object.values(sections).flat()].find(p=>p.toLowerCase()===name)||'Chat'
+}
+function syncRoute(){
+ if(!cloudMode||locked||typeof history==='undefined'||(page==='Rent'&&location.hash==='#rent-link'))return
+ const hash='#'+(page==='Transfer'?'devices':page.toLowerCase())
+ if(location.hash!==hash)history.replaceState(null,'',hash)
+}
+if(cloudMode)window.addEventListener('hashchange',()=>{
+ if(!locked&&activeRoute()!==page)go(activeRoute())
+})

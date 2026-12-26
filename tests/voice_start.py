@@ -28,12 +28,14 @@ with sync_playwright() as p:
   t.locator('#chatInput').fill(q)
   t.locator('#chatInput').press('Enter')
   t.locator('#history article').last.get_by_text(expected).wait_for()
- t.on('dialog',lambda d:d.accept())
+ dialogs=[]
+ t.on('dialog',lambda d:(dialogs.append(d.message),d.accept()))
  t.route('**/api/chat',lambda r:r.fulfill(json={'answer':'Provider received the question'}))
  unlock()
  for q in ['what are the tasks you can handle?', 'How do you create a task?', 'Which tasks can you manage?']:
   chat(q,'Provider received the question')
  assert t.locator('.actionCard').count()==0
+ dialogs.clear()
  print('Task discussion forwarded without scheduling')
  t.get_by_role('button',name='Hands-free mode',exact=True).click()
  t.locator('#clipBar').get_by_text('Listening for Hey DS').wait_for()
@@ -45,6 +47,7 @@ with sync_playwright() as p:
  t.get_by_role('button',name='Hey DS',exact=True).click()
  t.locator('#clipBar').get_by_text('Listening for Hey DS').wait_for()
  t.get_by_role('button',name='Stop listening',exact=True).click()
+ assert not dialogs,dialogs
  print('Cold Vosk + Silero, microphone input, stop and warm restart passed')
  t.route('**/api/vault',lambda r:r.fulfill(status=401,json={'code':'expired'}))
  t.evaluate("async()=>{localStorage.syncMode='yes';await syncNow();go('Transfer')}")

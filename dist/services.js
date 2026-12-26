@@ -1,3 +1,4 @@
+let keepContext=true
 // Session-only Google grants. No provider tokens or results in the synced vault.
 const services={
  Gmail:['gmail.readonly','Recent inbox subjects, senders and snippets'],
@@ -133,12 +134,12 @@ async function useService(name){
 
 function simpleChat(){
  const last=turns.at(-1)
- const context=last?.role==='assistant'&&last.source===provider?'<label class=includeReply><input type=checkbox id=includeReply checked> Include recent chat with this provider (preview before sending)</label>':''
+ const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include recent chat with this provider and saved tasks and routines (preview before sending)</label>'
  const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk>'+threadMenu()+'<div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
  '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+(typeof voiceMode!=='undefined'?button('Stop speaking','stopSpeaking()')+'<small>'+esc(voiceMode.source)+'</small>':'')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
- '<div class=chatOptions><small>Hey DS takes one question. Hands-free waits for the next wake word. Record voice creates a draft.</small><details><summary>Voice and account</summary>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve Groq transcription. Browser fallback may use online recognition.</p><input type=hidden id=speechLang value=en><small>Voice language · English</small>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="setRead(this.checked)" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details></div></section>'
+ '<div class=chatOptions><small>Wake detection stays local. Hey DS sends one clip including up to 2 seconds before detection to Groq. Hands-free waits for the chime. Questions go to your selected AI. Browser fallback may use online recognition. Nearby voices can approve a card after readback.</small><details><summary>Voice and account</summary>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve Groq transcription. Browser fallback may use online recognition.</p><input type=hidden id=speechLang value=en><small>Voice language · English</small>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="setRead(this.checked)" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details></div></section>'
 }
 function fillQuestion(s){
  const field=$('#chatInput')
@@ -187,7 +188,6 @@ async function startHandsFree(repeat=false){
  if(field.value.trim()){bar.textContent='Send or clear your draft first.';return}
  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>window.MediaRecorder?.isTypeSupported(m))
  if(!mime||!window.AudioContext||!navigator.mediaDevices?.getUserMedia){if(repeat){voiceMode.on=false;updateModeButton()}bar.textContent='Try Chrome or Edge with microphone access.';return}
- if(!repeat&&!confirm('If Groq is unavailable, browser fallback may use online speech recognition. Listen for one English question? The microphone stops automatically. Wake detection runs on this device (about 40 MB on first use). After wake detection, audio including up to 2 seconds before detection goes to Groq for transcription and the question goes to '+ai+' automatically. Nearby voices can trigger it. With Read replies aloud enabled, short answers play using your browser’s voice service. Stop anytime.'))return
  if(!repeat)stopAudio()
  let wakeModel,delayed,ctx,stream,node,rec,decoder,source,timer,tick,phase='loading',noise=.003,utterance
  const cancel=new AbortController()
@@ -457,9 +457,11 @@ function reviewChatTask(index){
 }
 
 function taskControls(turn,index){
- let html=button('View tasks',"go('Tasks')")
- const task=data.find(x=>x.id===turn.taskId&&['Task','Domain','Rent','Request'].includes(x.kind)&&!x.done)
- if(task)html+=button('Edit reminder',"editWork('"+task.id+"')")
+ const kind=turn.action?.record.kind
+ if(['Memo','Note'].includes(kind))return button('View notes',"go('Notes')")
+ let html=kind==='Event'?button('View Planner',"go('Planner')"):button('View tasks',"go('Tasks')")
+ const task=data.find(x=>x.id===turn.taskId&&['Task','Domain','Rent','Request','Event'].includes(x.kind)&&!x.done)
+ if(task&&kind!=='Event')html+=button('Edit reminder',"editWork('"+task.id+"')")
  if(!task?.time||turn.pendingTask)return html
  html+=button(task.calendarId?'Update Google Calendar':'Add to Google Calendar','calendarDraft('+index+',this)')
  if(window.Notification&&(Notification.permission!=='granted'||localStorage.dsAlerts!=='yes')){
@@ -525,9 +527,10 @@ function actionCard(turn,i){
  const control=(label,fn)=>button(label,fn+'('+i+')')
  const badge={pending:'Working on it…',confirmed:'✅ Confirmed',local:'Saved on this device',failed:'❌ Failed'}[state]
  const fields='<input aria-label="Task title" maxlength="850" required value="'+esc(r.title)+'"><input aria-label="Reminder date" type=date required value="'+esc(r.date)+'"><input aria-label="Reminder time" type=time value="'+esc(r.time||'')+'">'+(r.kind==='Rent'?'<input aria-label="Rent amount" type=number min=0 step=0.01 value="'+esc(r.amount||0)+'">':'')
- const details=editing&&state==='draft'?fields:summary
+ const note=['Memo','Note'].includes(r.kind)
+ const details=editing&&state==='draft'?(note?'<input aria-label="Note text" required value="'+esc(r.title)+'">':fields):note?esc(r.title):summary
  const buttons=state==='draft'?control('Confirm','confirmAction')+control('Edit','editAction')+control('Cancel','cancelAction'):state==='failed'?control('Retry','confirmAction'):''
- return '<section class="actionCard '+state+'"><strong>'+(calendar?'Google Calendar · 30 minutes · alert at start':'Task'+(r.section?' · '+esc(r.section):''))+'</strong><div onchange="rememberFields('+i+',this)">'+details+'</div><span role=status>'+esc(badge||'')+'</span> '+esc(error||'')+'<div>'+buttons+'</div></section>'+(turn.savedTask&&!calendar?taskControls(turn,i):'')
+ return '<section class="actionCard '+state+'"><strong>'+(calendar?'Google Calendar · 30 minutes · alert at start':recordLabel(r)+(r.section?' · '+esc(r.section):''))+'</strong><div onchange="rememberFields('+i+',this)">'+details+'</div><span role=status>'+esc(badge||'')+'</span> '+esc(error||'')+'<div>'+buttons+'</div></section>'+(turn.savedTask&&!calendar?taskControls(turn,i):'')
 }
 function refreshAction(i){
  if(locked)return
@@ -604,6 +607,7 @@ async function writeTask(a){
  const old=data.find(x=>x.id===r.id)
  if(!same(old)){
   if(a.local||JSON.stringify(old)!==JSON.stringify(a.original)||data.some(x=>x.id!==r.id&&!x.done&&x.kind===r.kind&&((r.workKey&&x.workKey===r.workKey)||(x.title===r.title&&x.date===r.date&&(x.time||'')===(r.time||'')))))throw Error('Check Tasks for a duplicate or newer edit.')
+  if(r.kind==='Note')r.expires=Date.now()+86400000
   if(old)data=data.map(x=>x===old?r:x)
   else data.unshift(r)
   persist()
@@ -614,14 +618,20 @@ async function writeTask(a){
   syncMeals()
  }
  a.local=true
- if(!canCloud())return 'local'
+ if(!canCloud()||r.kind==='Note')return 'local'
  const deadline=Date.now()+15000
  while(syncBusy&&!locked&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100))
  if(!await syncNow()||locked)throw Error(syncDetail||'Sync still pending. Finish any active recording or edit, then retry in Devices.')
+ try{
  const {etag,payload}=await api('vault')
  if(!etag||!payload||locked)throw Error('Missing receipt.')
  const snapshot=await decryptCloud(await sealKey(syncRoot,un64(payload.salt)),payload)
- if(!snapshot.records.some(same))throw Error('Save not verified.')
+ if(!snapshot.records.some(same))throw Error('Vault does not contain the saved record.')
+ }catch(e){
+  diagnostic(e.endpoint||e.status?'Verify save':'Verify save · GET /api/vault · HTTP 200',e)
+  statusText('Sync incomplete · open Devices')
+  throw Error(syncDetail)
+ }
  return 'confirmed'
 }
 async function confirmAction(i){
@@ -630,10 +640,10 @@ async function confirmAction(i){
  const r=a.record
  if(a.editing&&a.state==='draft'){
   const [title,date,time,amount]=$('[data-action="'+i+'"]').querySelectorAll('input')
-  if(!title.value.trim()||!date.value||a.calendar&&!time.value){alert('Check the title, date and time.');return}
+  if(!title.value.trim()||(date&&!date.value)||a.calendar&&!time.value){alert('Check the title, date and time.');return}
   if(amount){if(!amount.checkValidity()||!amount.value)return amount.reportValidity();r.amount=amount.value}
   if(r.kind==='Domain'&&!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(title.value.trim()))return alert('Check the domain name.')
-  Object.assign(r,{title:title.value.trim(),date:date.value,time:time.value})
+  Object.assign(r,{title:title.value.trim(),date:date?.value||r.date,time:time?.value||''})
   if(r.exactDate){r.exactDate=r.date;r.workMonth=r.date.slice(0,7)}
  }
  if(r.time&&!(new Date(r.date+'T'+r.time)>Date.now())){
@@ -645,16 +655,16 @@ async function confirmAction(i){
    a.email=grant.email;a.state='draft';a.error='';refreshAction(i)
   })
  }
- a.state='pending';a.error='';turn.content=a.calendar?'Adding your calendar event…':'Saving your task…'
+ a.state='pending';a.error='';turn.content=a.calendar?'Adding your calendar event…':'Saving…'
  refreshAction(i)
  try{
-  if(a.calendar){await writeCalendar(a);a.state='confirmed';turn.content='Added to Google Calendar with a reminder at '+r.time+'.'}
+  if(a.calendar){if(r.kind==='Event'&&!a.originalCalendar)await writeTask(a);await writeCalendar(a);a.state='confirmed';turn.content='Added to Google Calendar with a reminder at '+r.time+'.'}
   else{
    const receipt=await writeTask(a)
    if(r.calendarId)await writeCalendar(a)
    a.state=receipt
    turn.savedTask=true;turn.taskId=r.id;turn.pendingTask=r.time?null:r.id
-   turn.content='Saved in '+(r.section?r.section+' and ':'')+'Tasks. '+taskSentence(r)
+   turn.content=['Memo','Note','Event'].includes(r.kind)?'Saved in '+recordLabel(r)+' · '+r.title:'Saved in '+(r.section?r.section+' and ':'')+'Tasks. '+taskSentence(r)
   }
  }catch(e){
   a.state='failed'
@@ -665,13 +675,36 @@ async function confirmAction(i){
 }
 
 function explicitDraft(text){
- const match=text.trim().match(/^(?:please )?(?:(?:add|create|set|schedule) (?:a |an )?(calendar event|event|task|reminder)(?: to| for)?|remind me to)[: ,]+(.+)$/i)
- if(!match)return null
- const calendar=/event/i.test(match[1])
- const details=normalizePlanDate(match[2])
+ const s=text.trim().replace(/^(?:hey ds|hi|hello)[, ]+/i,'').replace(/^(?:please )?(?:(?:can|could|would) you )?(?:please )?/i,'')
+ const note=s.match(/^(?:(?:add|create|write|take|make|save|keep|set|schedule) (?:a |an |this |my )?(?:new )?(?:in (?:my )?)?)?(?:(temporary|temp|permanent) )?(?:notes?|notepad|memo|remember that)\b(?: (?:in (?:my )?(?:notes|notepad)|that|to))?[: ,\-]*(.*)$/i)
+ const draft=(kind,title,date,time='',calendar=false)=>({calendar,email:calendar?grants.get('TaskCalendar')?.email:'',state:'draft',editing:!title||!date||(!time&&!['Memo','Note'].includes(kind)),record:{id:crypto.randomUUID(),kind,title,date,time}})
+ const filing=s.match(/^(?:add|save|put|write) (.+?) (?:to|in|into) (?:my |the )?(?:planner )?(?:notes|notepad)[.!]?$/i)
+ if(filing)return draft('Memo',filing[1].replace(/^a note[: ]+/i,''),day)
+ if(note)return draft(/^temp/i.test(note[1]||'')?'Note':'Memo',note[2],day)
+ const match=s.match(/^(?:(?:add|create|make|set|schedule|plan|book|put) (?:me )?(?:a |an |my |the |two |three |\d+ |some )?(?:new )?((?:google )?calendar events?|events?|meetings?|tasks?|reminders?)\b|remind me\b|schedule\b|(?:reminders?|events?):)(.*)$/i)
+ if(!match||/^remind me in .+? (?:minutes?|hours?) to /i.test(s))return null
+ const kind=/event|meeting/i.test(match[1]||'')||!match[1]&&/^schedule\b|^events?:/i.test(s)?'Event':'Task'
+ const calendar=/calendar/i.test(match[1]||'')
+ const details=normalizePlanDate(match[2].replace(/^[: ,]+/,'')).replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: (?:fifteen|thirty|forty five))? [ap]\.?\s*m\b/gi,word=>readWhen(word).time||word)
  const when=readWhen(details)
- const title=details.replace(/\b(?:for |on )?(today|tomorrow|20\d\d-\d\d-\d\d)\b/gi,'').replace(/\b(?:at )?\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?\b/gi,'').replace(/^[, ]+|[,.! ]+$/g,'').trim()
- return {calendar,email:calendar?grants.get('TaskCalendar')?.email:'',state:'draft',editing:!when.date||!when.time||!title,record:{id:crypto.randomUUID(),kind:'Task',title,date:when.date||'',time:when.time||''}}
+ const times=[]
+ let title=details.replace(/\b(?:for |on )?(today|tomorrow|20\d\d-\d\d-\d\d)\b/gi,' ')
+ title=title.replace(/\b(?:at\s+)?(?:\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?|(?:[01]\d|2[0-3]):[0-5]\d)\b/gi,token=>{
+  const value=readWhen(token).time||token.match(/\d\d:\d\d/)?.[0]
+  if(!value)return token
+  times.push(value);return ' § '
+ })
+ if(!times.length&&when.time)times.push(when.time)
+ title=title.replace(/§(?:\s*(?:,|and|&|also|then|again|at|both|or)\s*)+§/gi,' § ').replace(/§/g,' ').replace(/\s+/g,' ').trim()
+ .replace(/^(?:(?:to|for|at|on|about|both)\s+)+/i,'').replace(/(?:\s+(?:and|at|for|on|both|again|also)\b|[ ,.!?])+$/gi,'').trim()
+ const entries=[...new Set(times.length?times:[''])].map(time=>{
+  const date=when.date||(time?(new Date(day+'T'+time)>new Date()?day:offsetDate(day,1)):'')
+  return draft(kind,title,date,time,calendar)
+ })
+ return entries.length===1?entries[0]:entries
+}
+function recordLabel(r){
+ return {Memo:'Planner notepad',Note:'Notes · temporary, 24 hours',Event:'Planner event'}[r.kind]||'Task'
 }
 
 let pushReceipt='',pushStatus=''
@@ -791,7 +824,8 @@ function rememberFields(i,container){
  const action=turns[i]?.action
  if(locked||action?.state!=='draft')return
  const [title,date,time,amount]=container.querySelectorAll('input')
- if(!title||!date)return
+ if(!title)return
+ if(!date){action.record.title=title.value;persist();return}
  Object.assign(action.record,{title:title.value,date:date.value,time:time.value})
  if(amount)action.record.amount=amount.value
  persist()

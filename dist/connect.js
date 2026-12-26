@@ -171,8 +171,11 @@ async function askBrain(spoken=false,voiceOnly=false){
  const previousWrite=queue,previousFirst=data[0]
  const input=s.replace(/^[“”"‘’']+|[“”"‘’']+$/g,'').trim().replace(/\s+/g,' ')
  const direct=cloudMode&&explicitDraft(input.replace(/^(?:can|could|would) you (?:please )?(?=(?:add|create|set|schedule|remind)\b)/i,''))
- if(direct&&(spoken||direct.calendar||!workSections.some(([,re])=>re.test(input)))){
-  turns.push({role:'assistant',content:direct.calendar?'Review your Google Calendar event.':'Review your task.',action:direct})
+ if(direct){
+  for(const action of [direct].flat()){
+   const content=action.calendar?'Review your Google Calendar event.':action.record.kind==='Task'?'Review your task.':'Review your '+recordLabel(action.record)+'.'
+   turns.push({role:'assistant',content,action})
+  }
   updateChat()
   return
  }

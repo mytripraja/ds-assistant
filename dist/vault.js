@@ -57,7 +57,7 @@ if(!revision&&restoreVault){
  receiveMessages(merged.records)
  localStorage.syncMode='yes';restoreVault=null
 }else openSnapshot(data,base)
-locked=false;resetIdle();if(edgeHost&&location.hash==='#rent-link')page='Rent';if(edgeHost&&location.hash==='#devices')page='Transfer';save();if(edgeHost)checkGoogle()
+locked=false;resetIdle();if(cloudMode){page=activeRoute();syncRoute()}save();if(edgeHost)checkGoogle()
 }catch(e){alert(!revision&&restoreVault?diagnostic('Restore cloud vault',e):'Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
 }}
 function stopAudio(){if(typeof stopSpeaking==="function")stopSpeaking();endTalk();if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}

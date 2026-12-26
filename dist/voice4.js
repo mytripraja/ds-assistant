@@ -110,9 +110,8 @@ function chime(ctx){
 }
 function toggleMode(){
  if(!voiceMode.on){
-  if(chatBusy||$('#chatInput')?.value.trim())return alert('Finish or clear your draft first.')
-  if(!googleOK)return alert('Sign in to DS first.')
-  if(!confirm('Enable local Hey DS detection while Chat is visible? The first download is about 40 MB. After the chime, speech goes to Groq and your question to the selected provider. Browser fallback may use online recognition. With auto-speak enabled, nearby speech saying Yes or Confirm after a card can authorize real actions.'))return
+  if(chatBusy||$('#chatInput')?.value.trim())return $('#clipBar').textContent='Finish or clear your draft first.'
+  if(!googleOK)return ($('#clipBar')||$('#bizStatus')).textContent='Sign in to DS first.'
   voiceMode.on=true;go('Chat');startHandsFree(true)
  }else{disableMode();render()}
 }
