@@ -136,7 +136,7 @@ function simpleChat(){
  const context=last?.role==='assistant'&&last.source===provider?'<label class=includeReply><input type=checkbox id=includeReply checked> Include recent chat with this provider (preview before sending)</label>':''
  const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
- return '<section class=chatDesk><div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
+ return '<section class=chatDesk>'+threadMenu()+'<div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
  '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
  '<div class=chatOptions><small>Hey DS answers one English question. Record voice creates a draft.</small><details><summary>Voice and account</summary>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve transcription by Groq.</p><input type=hidden id=speechLang value=en><small>Voice language · English</small>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details></div></section>'
 }
@@ -426,9 +426,10 @@ function reviewChatTask(index){
 
 function taskControls(turn,index){
  let html=button('View tasks',"go('Tasks')")
- const task=data.find(x=>x.id===turn.taskId&&x.kind==='Task'&&!x.done)
+ const task=data.find(x=>x.id===turn.taskId&&['Task','Domain','Rent','Request'].includes(x.kind)&&!x.done)
+ if(task)html+=button('Edit reminder',"editWork('"+task.id+"')")
  if(!task?.time||turn.pendingTask)return html
- html+=button('Add to Google Calendar','calendarDraft('+index+',this)')
+ html+=button(task.calendarId?'Update Google Calendar':'Add to Google Calendar','calendarDraft('+index+',this)')
  if(window.Notification&&(Notification.permission!=='granted'||localStorage.dsAlerts!=='yes')){
   html+=button('Enable DS alerts','enableTaskAlerts()')
  }
@@ -506,10 +507,10 @@ function actionCard(turn,i){
  const summary=esc(r.title)+'<br>'+esc([r.date&&workLabel(r.date),r.time||'No time',calendar?email:r.section].filter(Boolean).join(' · '))
  const control=(label,fn)=>button(label,fn+'('+i+')')
  const badge={pending:'Working on it…',confirmed:'✅ Confirmed',local:'Saved on this device',failed:'❌ Failed'}[state]
- const fields='<input aria-label="Task title" maxlength="850" required value="'+esc(r.title)+'"><input aria-label="Reminder date" type=date required value="'+esc(r.date)+'"><input aria-label="Reminder time" type=time value="'+esc(r.time||'')+'">'
+ const fields='<input aria-label="Task title" maxlength="850" required value="'+esc(r.title)+'"><input aria-label="Reminder date" type=date required value="'+esc(r.date)+'"><input aria-label="Reminder time" type=time value="'+esc(r.time||'')+'">'+(r.kind==='Rent'?'<input aria-label="Rent amount" type=number min=0 step=0.01 value="'+esc(r.amount||0)+'">':'')
  const details=editing&&state==='draft'?fields:summary
  const buttons=state==='draft'?control('Confirm','confirmAction')+control('Edit','editAction')+control('Cancel','cancelAction'):state==='failed'?control('Retry','confirmAction'):''
- return '<section class="actionCard '+state+'"><strong>'+(calendar?'Google Calendar · 30 minutes · alert at start':'Task'+(r.section?' · '+esc(r.section):''))+'</strong><div>'+details+'</div><span role=status>'+esc(badge||'')+'</span> '+esc(error||'')+'<div>'+buttons+'</div></section>'+(turn.savedTask&&!calendar?taskControls(turn,i):'')
+ return '<section class="actionCard '+state+'"><strong>'+(calendar?'Google Calendar · 30 minutes · alert at start':'Task'+(r.section?' · '+esc(r.section):''))+'</strong><div onchange="rememberFields('+i+',this)">'+details+'</div><span role=status>'+esc(badge||'')+'</span> '+esc(error||'')+'<div>'+buttons+'</div></section>'+(turn.savedTask&&!calendar?taskControls(turn,i):'')
 }
 function refreshAction(i){
  if(locked)return
@@ -539,7 +540,7 @@ function calendarDraft(index,btn){
  if(!task?.time||locked||chatBusy)return
  const preview=grant=>{
   if(locked||!btn.isConnected)return
-  turns.push({role:'assistant',content:'Add this event to your calendar?',action:{calendar:true,email:grant.email,record:{...task},state:'draft'}})
+  turns.push({role:'assistant',content:'Add this event to your calendar?',action:{calendar:true,email:grant.email,record:{...task},originalCalendar:{...task},state:'draft'}})
   updateChat()
  }
  const grant=grants.get('TaskCalendar')
@@ -547,26 +548,45 @@ function calendarDraft(index,btn){
  else connectGoogle('TaskCalendar',btn.parentElement.querySelector('[role=status]'),preview)
 }
 async function writeCalendar(a){
- const grant=grants.get('TaskCalendar')
- if(!grant||grant.until<=Date.now()||grant.email!==a.email)throw Error('Reconnect Calendar from the task.')
+ let grant=grants.get('TaskCalendar')
+ if(!grant||grant.until<Date.now()+30000)grant=await renewCalendar(a.email)
+ if(grant.email!==a.email||a.record.calendarEmail&&grant.email!==a.record.calendarEmail)throw Error('Reconnect the original Calendar account.')
  const r=a.record,start=new Date(r.date+'T'+r.time)
- const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(r.id+start.toISOString()))
- const id=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
+ const current=data.find(x=>x.id===r.id)
+ if(current?.done||a.originalCalendar&&JSON.stringify(current)!==JSON.stringify(a.originalCalendar))throw Error('Task changed. Reopen it before updating Calendar.')
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(r.id))
+ const id=r.calendarId||Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('')
  const body={id,summary:r.title,start:{dateTime:start.toISOString()},end:{dateTime:new Date(+start+1800000).toISOString()},reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]}}
  const url='https://www.googleapis.com/calendar/v3/calendars/primary/events'
  const options={headers:{Authorization:'Bearer '+grant.token,'Content-Type':'application/json'},redirect:'error',signal:AbortSignal.timeout(20000)}
- let res=await fetch(url,{...options,method:'POST',body:JSON.stringify(body)})
+ const submit=()=>fetch(r.calendarId?url+'/'+id:url,{...options,method:r.calendarId?'PATCH':'POST',body:JSON.stringify(body)})
+ let res=await submit()
+ if(res.status===401){
+  grant=await renewCalendar(a.email)
+  options.headers.Authorization='Bearer '+grant.token
+  res=await submit()
+ }
+ if(res.status===401||res.status===403){grants.delete('TaskCalendar');throw Error('Reconnect Google Calendar to continue.')}
  if(res.status===409)res=await fetch(url+'/'+id,options)
  if(res.status!==200)throw Error('Calendar did not confirm the event.')
  const event=await res.json()
  if(event.id!==id||event.status==='cancelled'||event.summary!==r.title||Date.parse(event.start?.dateTime)!==+start||!event.reminders?.overrides?.some(x=>x.method==='popup'&&x.minutes===0))throw Error('Check the event in Calendar.')
+ r.calendarId=id;r.calendarEmail=grant.email
+ a.eventId=id
+ const linked=data.find(x=>x.id===r.id)
+ if(linked){
+  if(linked.done)throw Error('Task already completed. Check Calendar.')
+  Object.assign(linked,{calendarId:id,calendarEmail:grant.email,title:r.title,time:r.time,date:r.date})
+  persist()
+  if(!await queue)throw Error('Calendar link could not be saved.')
+ }
 }
 async function writeTask(a){
  const r=a.record
  const same=x=>JSON.stringify(x)===JSON.stringify(r)
  const old=data.find(x=>x.id===r.id)
  if(!same(old)){
-  if(a.local||JSON.stringify(old)!==JSON.stringify(a.original)||data.some(x=>x.id!==r.id&&!x.done&&x.kind==='Task'&&((r.workKey&&x.workKey===r.workKey)||(x.title===r.title&&x.date===r.date&&(x.time||'')===(r.time||'')))))throw Error('Check Tasks for a duplicate or newer edit.')
+  if(a.local||JSON.stringify(old)!==JSON.stringify(a.original)||data.some(x=>x.id!==r.id&&!x.done&&x.kind===r.kind&&((r.workKey&&x.workKey===r.workKey)||(x.title===r.title&&x.date===r.date&&(x.time||'')===(r.time||'')))))throw Error('Check Tasks for a duplicate or newer edit.')
   if(old)data=data.map(x=>x===old?r:x)
   else data.unshift(r)
   persist()
@@ -580,7 +600,7 @@ async function writeTask(a){
  if(!canCloud())return 'local'
  const deadline=Date.now()+15000
  while(syncBusy&&!locked&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100))
- if(!await syncNow()||locked)throw Error('Sync failed.')
+ if(!await syncNow()||locked)throw Error('Sync or reminder verification failed. Check Routines.')
  const {etag,payload}=await api('vault')
  if(!etag||!payload||locked)throw Error('Missing receipt.')
  const snapshot=await decryptCloud(await sealKey(syncRoot,un64(payload.salt)),payload)
@@ -592,15 +612,17 @@ async function confirmAction(i){
  if(locked||!['draft','failed'].includes(a.state))return
  const r=a.record
  if(a.editing&&a.state==='draft'){
-  const [title,date,time]=$('[data-action="'+i+'"]').querySelectorAll('input')
+  const [title,date,time,amount]=$('[data-action="'+i+'"]').querySelectorAll('input')
   if(!title.value.trim()||!date.value||a.calendar&&!time.value){alert('Check the title, date and time.');return}
+  if(amount){if(!amount.checkValidity()||!amount.value)return amount.reportValidity();r.amount=amount.value}
+  if(r.kind==='Domain'&&!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(title.value.trim()))return alert('Check the domain name.')
   Object.assign(r,{title:title.value.trim(),date:date.value,time:time.value})
   if(r.exactDate){r.exactDate=r.date;r.workMonth=r.date.slice(0,7)}
  }
  if(r.time&&!(new Date(r.date+'T'+r.time)>Date.now())){
   a.state='draft';a.editing=true;a.error='Choose a future time.';refreshAction(i);return
  }
- if(a.calendar&&!(grants.get('TaskCalendar')?.until>Date.now())){
+ if((a.calendar||r.calendarId)&&(!(grants.get('TaskCalendar')?.until>Date.now())||a.email!==grants.get('TaskCalendar')?.email)&&(!a.email||a.state==='failed')){
   const out=$('[data-action="'+i+'"] [role=status]')
   return connectGoogle('TaskCalendar',out,grant=>{
    a.email=grant.email;a.state='draft';a.error='';refreshAction(i)
@@ -611,13 +633,15 @@ async function confirmAction(i){
  try{
   if(a.calendar){await writeCalendar(a);a.state='confirmed';turn.content='Added to Google Calendar with a reminder at '+r.time+'.'}
   else{
-   a.state=await writeTask(a)
+   const receipt=await writeTask(a)
+   if(r.calendarId)await writeCalendar(a)
+   a.state=receipt
    turn.savedTask=true;turn.taskId=r.id;turn.pendingTask=r.time?null:r.id
    turn.content='Saved in '+(r.section?r.section+' and ':'')+'Tasks. '+taskSentence(r)
   }
  }catch(e){
   a.state='failed'
-  turn.content=a.local?'Saved locally. Cloud sync is unconfirmed.':'I couldn’t verify that save.'
+  turn.content=a.local&&r.calendarId?'Task saved. Calendar update unverified.':a.local?'Saved locally. Cloud sync is unconfirmed.':'I couldn’t verify that save.'
   a.error=e.message
  }
  if(turns[i]===turn)refreshAction(i)
@@ -631,4 +655,126 @@ function explicitDraft(text){
  const when=readWhen(details)
  const title=details.replace(/\b(?:for |on )?(today|tomorrow|20\d\d-\d\d-\d\d)\b/gi,'').replace(/\b(?:at )?\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?\b/gi,'').replace(/^[, ]+|[,.! ]+$/g,'').trim()
  return {calendar,email:calendar?grants.get('TaskCalendar')?.email:'',state:'draft',editing:!when.date||!when.time||!title,record:{id:crypto.randomUUID(),kind:'Task',title,date:when.date||'',time:when.time||''}}
+}
+
+let pushReceipt='',pushStatus=''
+function pushPanel(){
+ if(!cloudMode)return ''
+ const active=localStorage.dsPush==='yes'
+ return '<section class="card"><h2>Background reminders</h2><p>Use encrypted sync and allow notifications on each device. Cloudflare stores a push address and alert times. Notifications hide task details. Recurring alerts cover the next 60 days and refresh on sync.</p>'+button(active?'Disable on this device':'Enable background reminders','togglePush(this)')+' <span role="status" data-push>'+esc(pushStatus)+'</span></section>'
+}
+function pushNotice(message){
+ pushStatus=message
+ for(const el of document.querySelectorAll('[data-push]'))el.textContent=message
+}
+function pushTimes(){
+ const times=new Set()
+ for(const item of reminderPlan()){
+  // Only user-created schedules, not the default daily reports.
+  if(['morning','evening','auditor','gst','auditor-last'].includes(item.id))continue
+  const add=date=>times.add(new Date(date+'T'+item.time).getTime())
+  if(item.cycle==='Once')add(item.date)
+  else for(let i=0;i<60;i++){
+   const date=offsetDate(day,i)
+   if(occurs(item,date))add(date)
+  }
+ }
+ return [...times].filter(t=>t>Date.now()).sort((a,b)=>a-b)
+}
+async function pushSchedule(tag){
+ if(!data.some(r=>r.kind==='PushConfig')||!tag||locked)return
+ const times=pushTimes(),receipt=JSON.stringify([day,times])
+ if(pushReceipt===receipt)return
+ try{
+  const result=await api('push','POST',{action:'schedule',etag:tag,times})
+  if(!result.ok)throw Error('Missing schedule receipt')
+  pushReceipt=receipt
+  pushNotice(result.devices?'Schedule verified · '+result.devices+' device(s)'+(result.lastFailure?' · Last delivery issue '+new Date(result.lastFailure).toLocaleString():''):'No active push devices')
+ }catch(e){
+  pushNotice('Schedule not verified. '+e.message)
+  statusText('Reminder sync failed')
+  return false
+ }
+}
+async function togglePush(btn){
+ btn.disabled=true
+ try{
+  const off=localStorage.dsPush==='yes'
+  if(!off&&!canCloud())throw Error('Enable encrypted sync under Devices first.')
+  if(!navigator.serviceWorker||!window.PushManager||!window.Notification)throw Error('Use a supported browser or install DS.')
+  if(!off&&await Notification.requestPermission()!=='granted')throw Error('Allow notifications in browser settings.')
+  const registration=await navigator.serviceWorker.ready
+  let sub=await registration.pushManager.getSubscription()
+  if(off){
+   if(sub){
+    await api('push','POST',{action:'remove',endpoint:sub.endpoint})
+    await sub.unsubscribe()
+   }
+   localStorage.dsPush='no';pushNotice('Background alerts disabled on this device.')
+  }else{
+   if(!sub){
+    const key=(await api('push','POST',{action:'key'})).publicKey
+    sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:un64(key.replaceAll('-','+').replaceAll('_','/'))})
+   }
+   if(locked)return
+   const response=await api('push','POST',{action:'subscribe',endpoint:sub.endpoint})
+   if(!response.ok)throw Error('Subscription failed.')
+   localStorage.dsPush='yes'
+   if(!data.some(r=>r.kind==='PushConfig'))data.push({id:'1a9bf365-dff6-4804-b9d1-8809ef2ac70b',kind:'PushConfig',key:'push'})
+   pushReceipt='';persist()
+   if(!await queue||!await syncNow())pushNotice('Subscription saved. Schedule unverified. Sync again.')
+  }
+  if(!locked)render()
+ }catch(e){pushNotice(e.message)}
+ finally{btn.disabled=false}
+}
+
+const sectionsWithTasks=['Domains','Vehicle','Rent','Solar','Billing']
+function reviewWork(section,values={},original){
+ if(locked||chatBusy)return
+ const record={id:crypto.randomUUID(),kind:'Task',title:'',date:offsetDate(day,1),time:'09:00',...values,section}
+ if(section==='Rent'&&record.kind==='Task'){record.kind='Rent';record.amount ||= '0'}
+ if(section==='Billing'&&record.kind==='Task'){record.kind='Request';record.company ||=company}
+ turns.push({role:'assistant',content:record.calendarId?'Confirm to update this task and its linked Google Calendar event.':'Review your '+section+' reminder.',action:{state:'draft',editing:true,email:record.calendarEmail,record,original:original&&{...original}}})
+ go('Chat');updateChat()
+}
+function editWork(id){
+ const old=data.find(x=>x.id===id)
+ if(old)reviewWork(old.section||({Domain:'Domains',Rent:'Rent',Request:'Billing'}[old.kind]||'Tasks'),old,old)
+}
+let calendarRenewal
+function renewCalendar(email){
+ if(!email||locked)return Promise.reject(Error('Reconnect Google Calendar.'))
+ if(calendarRenewal)return calendarRenewal
+ calendarRenewal=new Promise((resolve,reject)=>{
+  const frame=document.createElement('iframe'),id=crypto.randomUUID()
+  frame.hidden=true
+  frame.src='/calendar-refresh.html#'+id
+  const finish=()=>{window.removeEventListener('message',receive);clearTimeout(timeout);frame.remove()}
+  const fail=()=>{finish();grants.delete('TaskCalendar');reject(Error('Reconnect Google Calendar and retry.'))}
+  const timeout=setTimeout(fail,10000)
+  async function receive(e){
+   if(e.origin!==location.origin||e.source!==frame.contentWindow||e.data?.id!==id)return
+   if(e.data.ready){frame.contentWindow.postMessage({email,id},location.origin);return}
+   if(!e.data.token||locked)return fail()
+   try{
+    const user=await googleRead(e.data.token,'https://www.googleapis.com/oauth2/v2/userinfo')
+    if(locked||!frame.isConnected||user.email!==email)return fail()
+    const grant={token:e.data.token,email,until:Date.now()+Number(e.data.seconds)*1000}
+    grants.set('TaskCalendar',grant);finish();resolve(grant)
+   }catch{fail()}
+  }
+  window.addEventListener('message',receive);document.body.append(frame)
+ }).finally(()=>calendarRenewal=null)
+ return calendarRenewal
+}
+
+function rememberFields(i,container){
+ const action=turns[i]?.action
+ if(locked||action?.state!=='draft')return
+ const [title,date,time,amount]=container.querySelectorAll('input')
+ if(!title||!date)return
+ Object.assign(action.record,{title:title.value,date:date.value,time:time.value})
+ if(amount)action.record.amount=amount.value
+ persist()
 }

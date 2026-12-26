@@ -12,9 +12,10 @@ const env={BUCKET:{
   map.set(path,obj);return obj
  }
 }}
-function device(owner,base){
+function device(owner,base,chat=false){
  const context={crypto,Date,Uint8Array,TextEncoder,TextDecoder,atob,btoa,locked:false,location:{origin:'https://daybook-desk-4821.silkypaste1024.chatgpt.site'},localStorage:{syncMode:'yes'},data:[],document:{},window:{addEventListener(){}},clearTimeout(){},setTimeout(){},persist(){},syncMeals(){},page:'Chat',newRecords(){},URL,console,
  fetch:(path,opts)=>server.fetch(new Request('https://ds.test'+path,{...opts,headers:{...opts.headers,'oai-authenticated-user-id':owner,'Origin':'https://ds.test'}}),env)}
+ if(chat)Object.assign(context,{turns:[],listener:null,chatBusy:false,page:'Today',render(){},location:{...context.location,hostname:'assistant.deepusiva.com'}})
  vm.runInNewContext(fs.readFileSync('dist/cloud.js','utf8')+';globalThis.state=()=>cloudStatus;',context)
  context.openSnapshot([],base)
  return context
@@ -38,3 +39,24 @@ const bad=device('owner',await crypto.subtle.importKey('raw',crypto.getRandomVal
 await bad.syncNow();assert.match(bad.state(),/differ/)
 assert.equal((await server.fetch(new Request('https://ds.test/api/vault'),env)).status,401)
 console.log('Two-device, privacy, deletion, conflict and authentication tests passed')
+
+// Same encrypted backend with the hosted chat enabled on two devices.
+const a=device('chat',base,true),b=device('chat',base,true)
+a.turns.push({role:'user',content:'secret renewal'},{role:'assistant',content:'Name?',work:{month:'2027-01'}})
+await a.syncNow()
+assert(!JSON.stringify(await map.get('vaults/chat.json').json()).includes('secret renewal'))
+await b.syncNow()
+assert.equal(b.turns[1].work.month,'2027-01')
+const first=a.turns[0].id
+a.turns.push({role:'user',content:'A'})
+b.turns.push({role:'user',content:'B'})
+a.turns[0].content='new version'
+await a.syncNow();await b.syncNow();await a.syncNow()
+for(const d of [a,b]){
+ assert.equal(d.turns.length,4)
+ assert.equal(d.turns.find(x=>x.id===first).content,'new version')
+ assert.equal(new Set(d.turns.map(x=>x.id)).size,4)
+}
+b.turns=[];await b.syncNow();await a.syncNow()
+assert.equal(a.turns.length,0)
+console.log('Encrypted chat edits, message merge, slots and tombstones passed')

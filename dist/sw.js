@@ -28,3 +28,7 @@ self.addEventListener('notificationclick',event=>{
  event.notification.close()
  event.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>list.length?list[0].focus():clients.openWindow('./')))
 })
+
+self.addEventListener('push',event=>{
+ event.waitUntil(self.registration.showNotification('DS reminder',{body:'Open DS to review what’s due.',tag:'ds-due-'+Math.floor(Date.now()/60000),renotify:false}))
+})

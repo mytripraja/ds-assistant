@@ -6,7 +6,7 @@ export default {
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
   const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect)$/)?.[1]
-  const routes={'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
+  const routes={'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
   const service=pathname.match(/^\/api\/services\/(WhatsApp|Facebook|Instagram|MetaAds|Notion)$/)?.[1]
   const social=pathname==='/api/social'
   if(social)routes[pathname]=['POST']

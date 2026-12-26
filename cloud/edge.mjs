@@ -1,3 +1,4 @@
+import {vapid,validEndpoint,ping} from './push.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {transcribe,ChatError,verifyOwner,ownerAddress,ask,webKey} from './auth.mjs'
 import site from './worker.mjs'
@@ -6,6 +7,60 @@ export class Vault extends DurableObject{
   super(ctx,env)
   this.sql=ctx.storage.sql
   this.sql.exec('CREATE TABLE IF NOT EXISTS chunks (i INTEGER PRIMARY KEY, tag TEXT, content TEXT)')
+ }
+ async push({action,endpoint,etag,times}){
+  const storage=this.ctx.storage
+  if(action==='key'){
+   return this.ctx.blockConcurrencyWhile(async()=>{
+    let keys=await storage.get('vapid')
+    if(!keys){keys=await vapid();await storage.put('vapid',keys)}
+    return {publicKey:keys.publicKey}
+   })
+  }
+  const endpoints=new Set(await storage.get('endpoints')||[])
+  if(action==='subscribe'||action==='remove'){
+   if(!validEndpoint(endpoint))return {error:'Unsupported push provider.'}
+   if(action==='subscribe')endpoints.add(endpoint)
+   else endpoints.delete(endpoint)
+   if(endpoints.size>16)return {error:'Remove old devices first.'}
+   await storage.put('endpoints',[...endpoints])
+   if(!endpoints.size){await storage.deleteAlarm();await storage.delete('times');await storage.delete('retry')}
+   return {ok:true}
+  }
+  if(action!=='schedule'||!Array.isArray(times)||times.length>4000||times.some(t=>!Number.isSafeInteger(t)))return {error:'Invalid reminder schedule.'}
+  if(!endpoints.size)return {ok:true,devices:0}
+  if(!etag||this.sql.exec('SELECT tag FROM chunks LIMIT 1').toArray()[0]?.tag!==etag)return {error:'Sync again to update reminders.'}
+  const next=[...new Set(times.filter(t=>t>Date.now()))].sort((a,b)=>a-b)
+  await storage.delete('retry')
+  await storage.put('times',next)
+  if(next.length)await storage.setAlarm(next[0])
+  else await storage.deleteAlarm()
+  return {ok:true,devices:endpoints.size,next:next[0]||null,lastFailure:await storage.get('lastPushFailure')}
+ }
+ async alarm(){
+  const store=this.ctx.storage
+  const now=Date.now(),times=await store.get('times')||[]
+  const dates=times.filter(t=>t>now)
+  const retry=await store.get('retry')
+  const due=times.some(t=>t<=now&&now-t<=600000)
+  let again
+  if(due||retry){
+   const keys=await store.get('vapid'),all=await store.get('endpoints')||[]
+   const endpoints=due?all:all.filter(e=>retry.endpoints.includes(e))
+   const result=await Promise.all(endpoints.map(endpoint=>ping(keys,endpoint).catch(()=>503)))
+   if(JSON.stringify(times)!==JSON.stringify(await store.get('times')||[]))return
+   const current=await store.get('endpoints')||[]
+   await store.put('endpoints',current.filter(e=>![404,410].includes(result[endpoints.indexOf(e)])))
+   const transient=endpoints.filter((e,i)=>result[i]>=500||result[i]===429)
+   const attempt=due?1:retry.attempt+1
+   if(transient.length&&attempt<=3)again={attempt,endpoints:transient,at:now+30000*attempt}
+   if(result.some(status=>status<200||status>=300))await store.put('lastPushFailure',now)
+  }
+  if(again)await store.put('retry',again)
+  else await store.delete('retry')
+  await store.put('times',dates)
+  const next=Math.min(dates[0]||Infinity,again?.at||Infinity)
+  if(Number.isFinite(next))await store.setAlarm(next)
  }
  read(){
   const rows=this.sql.exec('SELECT * FROM chunks ORDER BY i').toArray()
@@ -42,6 +97,12 @@ export default {async fetch(req,env){
    const answer=await ask(provider,message,env,fetch,stream===true)
    return typeof answer==='string'?reply(200,{answer}):new Response(answer,{headers:{'Content-Type':'application/x-ndjson','Cache-Control':'no-store, no-transform'}})
   }catch(e){return e instanceof ChatError?reply(e.status,{error:e.message}):reply(502,{error:'DS could not reach the AI service. Try again later.'})}
+ }
+ if(u.pathname==='/api/push'&&req.method==='POST'){
+  try{
+   const result=await env.VAULT.getByName(uid).push(await req.json())
+   return reply(result.error?400:200,result)
+  }catch{return reply(503,{error:'Reminder service unavailable.'})}
  }
  if(u.pathname!=='/api/vault')return reply(404,{})
  const vault=env.VAULT.getByName(uid)

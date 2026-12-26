@@ -266,3 +266,6 @@ body:not(.light) .serviceSearch{color:white}
 .actionCard.pending span:before,#clipBar[data-phase=record]:before,article[data-partial]:after{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:#46beaa;margin:0 6px;animation:dsPulse 1s infinite alternate}
 @keyframes dsPulse{to{opacity:.3}}
 @media(prefers-reduced-motion:reduce){.actionCard.pending span:before,#clipBar:before,article[data-partial]:after{animation:none}}
+.threadPicker{display:flex;gap:.5rem;align-items:center;justify-content:flex-end}
+.threadPicker select{width:auto;max-width:62%;min-width:0}
+.threadPicker button{white-space:nowrap}

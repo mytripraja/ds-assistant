@@ -90,7 +90,7 @@ function deskBasics(input){
  if(list){
   const tasks=list[1]==='tasks'
   const date=list[2]==='tomorrow'?offsetDate(day,1):day
-  const items=(tasks?group('Task'):[...group('Memo'),...group('Note')]).filter(x=>(!tasks||!x.done)&&(!list[2]||x.date===date))
+  const items=(tasks?linkedTasks():[...group('Memo'),...group('Note')]).filter(x=>(!tasks||!x.done)&&(!list[2]||x.date===date))
   if(tasks)items.sort((a,b)=>((a.date||'')+(a.time||'99')).localeCompare((b.date||'')+(b.time||'99')))
   else items.sort((a,b)=>(b.date||'').localeCompare(a.date||''))
   const label=tasks?'Open tasks':'Notes'
@@ -324,7 +324,7 @@ let alertBusy=false
 async function checkAlerts(){
  if(locked||alertBusy||localStorage.dsAlerts!=='yes'||window.Notification?.permission!=='granted')return
  const now=new Date(),time=now.toTimeString().slice(0,5),stamp=day+'T'+time
- if(localStorage.dsLastAlert===stamp)return
+ if(localStorage.dsLastAlert===stamp||localStorage.dsPush==='yes'&&pushTimesAt(stamp))return
  const n=dueAlerts(day,time).length
  if(!n)return
  alertBusy=true
@@ -440,7 +440,7 @@ function reminderPlan(today=day,phone=false){
    continue
   }
   if(x.kind==='Task'&&!x.time)continue
-  const renewal=x.kind==='Domain'||x.kind==='Insurance'||(x.kind==='Recurring'&&x.category==='Insurance')
+  const renewal=(x.section==='Domains'&&x.exactDate===x.date)||x.kind==='Domain'||x.kind==='Insurance'||(x.kind==='Recurring'&&x.category==='Insurance')
   const bill=['Bill','Loan','Recurring','Rent'].includes(x.kind)
   if(!renewal&&!bill&&!['Request','Task','Event','Important'].includes(x.kind))continue
   const days=renewal?[30,7,1,0]:bill?[7,1,0]:[0]
@@ -476,7 +476,7 @@ function reminderPanel(){
  const rows=reminderPlan()
  const dates=Array.from({length:8},(_,i)=>offsetDate(day,i))
  const controls=native?'<p id=phoneNext role=status></p>'+button(localStorage.workAlerts==='yes'?'Pause work reminders':'Enable work reminders','togglePhoneSchedule()')+button('Test notification','Phone.remindersAllowed()?Phone.reminderTest():Phone.askReminders()')+'<p>Android stores schedule times outside the vault. Alerts are private and can be delayed. Existing meal alerts have a separate switch.</p>':reminderSettings()
- return '<section class=card><h2>Reminder schedule</h2>'+controls+'<p>Briefing at 8 am and spending review at 9 pm. Auditor reviews on the 5th and 9th. GST review on the 5th. Bills and EMIs get 7-day and 1-day warnings. Insurance and domains also get a 30-day warning. Untimed items default to 9 am.</p>'+
+ return (cloudMode?pushPanel():'')+'<section class=card><h2>Reminder schedule</h2>'+controls+'<p>Briefing at 8 am and spending review at 9 pm. Auditor reviews on the 5th and 9th. GST review on the 5th. Bills and EMIs get 7-day and 1-day warnings. Insurance and domains also get a 30-day warning. Untimed items default to 9 am.</p>'+
  button('Export upcoming reminders','exportReminders()')+'<p>Import into your calendar for alerts when the browser is closed. Replace old imports after changes.</p>'+
  dates.map(d=>'<details '+(d===day?'open':'')+'><summary>'+(d===day?'Today':d)+'</summary>'+rows.filter(x=>occurs(x,d)).sort((a,b)=>a.time.localeCompare(b.time)).map(x=>'<p>'+x.time+' · '+esc(x.title)+'</p>').join('')+'</details>').join('')+'</section>'
 }
@@ -490,7 +490,7 @@ function taskSentence(x){
 }
 function taskConversation(input){
  const pending=turns.at(-2)?.pendingTask
- const task=pending&&data.find(x=>x.kind==='Task'&&x.id===pending&&!x.done&&!x.time)
+ const task=pending&&linkedTasks().find(x=>x.id===pending&&!x.done&&!x.time)
  if(task){
   if(/^(skip|no time|all day|later)[.!]?$/i.test(input))return {answer:'I’ll leave it on your list without a reminder.'}
   const match=input.match(/^(?:(?:please |at |for |set (?:it )?(?:for |at )?|remind me at )*)(\d{1,2})(?:[:.](\d\d))?\s*([ap]\.?m\.?)?[.!]?$/i)
@@ -506,7 +506,7 @@ function taskConversation(input){
  const q=normalizePlanDate(input).toLowerCase()
  if(/\b(tasks?|plans?|schedule|agenda|planned|to.do list)\b/.test(q)&&/\b(tomorrow|today)\b/.test(q)&&/^(?:(?:hi|hey|hello)(?: ds)?[, ]+)?(?:what|show|tell|list|read|do i have|can you show|which)\b/.test(q)&&!/\b(add|change|move|remove|delete|create|cancel|reschedule|yesterday|next week)\b/.test(q)){
   const tomorrow=q.includes('tomorrow'),date=tomorrow?offsetDate(day,1):day
-  const entries=group('Task').filter(x=>!x.done&&x.date===date).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'))
+  const entries=linkedTasks().filter(x=>!x.done&&x.date===date).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99'))
   const extra=/\b(tasks?|to.do list)\b/.test(q)?[]:briefing(tomorrow).split('\n').slice(1).filter(line=>!entries.some(x=>line.endsWith(x.title)))
   return {answer:[...entries.map(taskSentence),...extra].join('\n')||'You have no open tasks for '+(tomorrow?'tomorrow':'today')+'.',task:entries.find(x=>!x.time)||entries[0]}
  }
@@ -556,10 +556,10 @@ function workChat(input){
  if(lookup){
   const target=workSections.find(([,pattern])=>pattern.test(input))
   if(!target||!(/\b(?:my|work|tasks?|reminders?)\b/i.test(input)))return null
-  const entries=group('Task').filter(x=>x.section===target[0]&&!x.done)
+  const entries=linkedTasks().filter(x=>x.section===target[0]&&!x.done)
   return {answer:entries.length?entries.map(x=>x.title+' — '+(x.exactDate?workLabel(x.exactDate):'exact date unknown for '+x.workMonth)+(x.date?' · Reminder '+workLabel(x.date)+(x.time?' at '+x.time:' (time needed)'):' · No reminder yet')).join('\n'):'I couldn’t find open tasks in '+target[0]+'.'}
  }
- const prior=turns.at(-2)?.work
+ const prior=turns.at(-2)?.work||(/^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|\d{1,2}(?:st|nd|rd|th)?|i don.?t know|not sure)$/i.test(input)?turns.slice(0,-1).reverse().find(t=>t.work||t.action||t.savedTask||t.content?.startsWith('I’ve stopped'))?.work:null)
  const section=workSections.find(([,re])=>re.test(input))
  const action=input.match(/\b(?:renew(?:al|s|ing)?|expir(?:e|es|y|ation)|servic(?:e|ing)|repair|maintenance|insurance|pollution|inspection|due|deadline|follow[- ]?up|remind|schedule)\b/i)
  const start=section&&action&&!/\b(?:don't|do not|cancel|remove|delete|skip)\b/i.test(input)&&!/^(?:what is a |how (?:do|can)|why |explain|don't |do not )/i.test(input)
@@ -612,4 +612,12 @@ function workChat(input){
   return {...context,...ask('I saved '+w.name+' in '+w.section+' and Tasks for '+month+'. The exact date is still unknown. Should I remind you on '+workLabel(w.proposed)+', or would you prefer another date?')}
  }
  return {...context,answer:'I saved “'+title+'” in '+w.section+' and Tasks. '+(w.exact?'Due ':'Reminder only, exact date unknown · ')+workLabel(reminder)+(record.time?' at '+record.time:'')+'.'}
+}
+
+function pushTimesAt(stamp){
+ return reminderPlan().some(x=>!['morning','evening','auditor','gst','auditor-last'].includes(x.id)&&occurs(x,stamp.slice(0,10))&&x.time===stamp.slice(11))
+}
+
+function linkedTasks(){
+ return data.filter(x=>['Task','Domain','Rent','Request','Important','Bill','Insurance'].includes(x.kind))
 }

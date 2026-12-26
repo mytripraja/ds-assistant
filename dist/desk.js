@@ -135,6 +135,7 @@ function presets(type){
 function revise(id){
  const x=record(id)
  if(x.kind==='Domain'){
+  if(cloudMode)return editWork(id)
   const d=prompt('Next confirmed expiry date (YYYY-MM-DD)',x.date)
   if(!d)return
   if(!/^\d{4}-\d\d-\d\d$/.test(d)||!Number.isFinite(Date.parse(d))||offsetDate(d,0)!==d)return alert('Invalid date')

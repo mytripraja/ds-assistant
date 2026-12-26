@@ -138,6 +138,7 @@ function saveVisit(){
  const date=$('#visitDate').value,time=$('#visitTime').value
  if(!date||!time||new Date(date+'T'+time)<=new Date())return alert('Choose a future date and time.')
  const title=($('#visit').value==='Service'?'Vehicle service':'Collect vehicle')+' · '+($('#branch').value.trim()||$('#plate').value.trim()||'Service centre')
+ if(cloudMode)return reviewWork('Vehicle',{title,date,time,vehicle:true})
  add({title,date,time,vehicle:true,kind:'Task'})
 }
 async function dictate(target,auto=false,R=desktopRecognizer(),language=null){

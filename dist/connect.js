@@ -98,7 +98,7 @@ function chatKey(e){
  }
 }
 function clearBrain(){
- if(chatBusy||!confirm("Clear chat history on this device? Saved tasks will stay."))return
+ if(chatBusy||!confirm("Clear this conversation on synced devices? Saved tasks will stay."))return
  turns=[];persist();pendingPurchase=null;stopAudio();render()
 }
 function readLast(){
