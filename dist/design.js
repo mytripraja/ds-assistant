@@ -20,8 +20,8 @@ const glyphs={
  Setup:'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2M11 4h4v4h-4zM6 10h4v4H6zM14 16h4v4h-4z',
  Lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3'
 }
-function symbol(p){return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+glyphs[p]+'"/></svg>'}
-const sections={'Daily overview':[...(cloudMode?['Chat','Today','Tasks','Connections','Inbox']:['Today','Chat','Tasks','Inbox']),'Planner','Routines','Notes'],Money:['Expenses','Payments','Billing','Accounts','Rent'],Services:['Solar','Domains','Vehicle'],Personal:['Drafts','Transfer','Setup']}
+function symbol(p){return '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+(glyphs[p]||glyphs.Tasks)+'"/></svg>'}
+const sections={'Daily overview':[...(cloudMode?['Chat','Today','Tasks','Connections','Inbox']:['Today','Chat','Tasks','Inbox']),'Planner','Routines','Notes'],...(cloudMode?{Business:['Leads','Mail','Documents','Reports','Settings']}:{}),Money:['Expenses','Payments','Billing','Accounts','Rent'],Services:['Solar','Domains','Vehicle'],Personal:['Drafts','Transfer','Setup']}
 function navBar(){
  const link=p=>'<button '+(page===p?'class="on" aria-current="page"':'')+' onclick="go(\''+p+'\')">'+symbol(p)+(p==='Transfer'?'Devices':p)+'</button>'
  const more=Object.entries(sections).map(([label,items],i)=>'<div class=navGroup><small>'+label+'</small>'+(i?items:items.slice(4)).map(link).join('')+'</div>').join('')

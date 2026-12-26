@@ -1,3 +1,4 @@
+import {business} from './business.mjs'
 import {vapid,validEndpoint,ping} from './push.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {transcribe,ChatError,verifyOwner,ownerAddress,ask,webKey} from './auth.mjs'
@@ -7,6 +8,18 @@ export class Vault extends DurableObject{
   super(ctx,env)
   this.sql=ctx.storage.sql
   this.sql.exec('CREATE TABLE IF NOT EXISTS chunks (i INTEGER PRIMARY KEY, tag TEXT, content TEXT)')
+ }
+ claim(id){
+  this.sql.exec('CREATE TABLE IF NOT EXISTS claims (id TEXT PRIMARY KEY)')
+  return this.sql.exec('INSERT OR IGNORE INTO claims VALUES (?) RETURNING id',id).toArray().length===1
+ }
+ ingest(rows){
+  this.sql.exec('CREATE TABLE IF NOT EXISTS leads (id TEXT PRIMARY KEY, body TEXT, received INTEGER)')
+  for(const {id,body} of rows)this.sql.exec('INSERT OR IGNORE INTO leads VALUES (?,?,?)',id,body,Date.now())
+ }
+ leads(){
+  this.ingest([])
+  return this.sql.exec('SELECT id,body FROM leads ORDER BY received DESC LIMIT 100').toArray()
  }
  async push({action,endpoint,etag,times}){
   const storage=this.ctx.storage
@@ -80,12 +93,14 @@ export class Vault extends DurableObject{
 const reply=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}})
 export default {async fetch(req,env){
  const u=new URL(req.url)
+ if(u.pathname==='/api/whatsapp/webhook')return business(req,env,'hook')
  if(u.pathname==='/')return env.ASSETS.fetch(new URL('/index.html',u))
  if(!u.pathname.startsWith('/api/'))return env.ASSETS.fetch(req)
  if(u.pathname==='/api/config')return reply(200,{apiKey:webKey(env.FIREBASE_WEB_KEY),configured:!!ownerAddress(env.OWNER_EMAIL)})
  if(req.headers.get('X-DS')!=='1'||(req.method!=='GET'&&req.headers.get('Origin')!==u.origin))return reply(403,{error:'Invalid origin'})
  const {uid,code}=await verifyOwner(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1],env.OWNER_EMAIL)
  if(!uid)return reply(code==='verification_unavailable'?503:401,{code,error:'Sign in with the owner Google account in Devices.'})
+ if(u.pathname==='/api/leads'||u.pathname==='/api/claim')return business(req,env,u.pathname.slice(5))
  if(u.pathname==='/api/status')return reply(200,{sync:true,ai:!!(env.GEMINI_API_KEY||env.GROQ_API_KEY)})
  if(u.pathname==='/api/speech'&&req.method==='POST'){
   try{return reply(200,{text:await transcribe(req,env)})}

@@ -134,7 +134,7 @@ async function useService(name){
 function simpleChat(){
  const last=turns.at(-1)
  const context=last?.role==='assistant'&&last.source===provider?'<label class=includeReply><input type=checkbox id=includeReply checked> Include recent chat with this provider (preview before sending)</label>':''
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk>'+threadMenu()+'<div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
  '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
@@ -258,7 +258,7 @@ async function startHandsFree(){
     }else end(retry+' ')
     return
    }
-   if(explicitDraft(text)&&!/(facebook|instagram|reddit|twitter|post|share|publish)/i.test(text)){
+   if((typeof businessCommand==='function'&&/\b(post|publish|share|daily business report|weekly business report)\b/i.test(text))||explicitDraft(text)){
     end('Review the details below.')
     field.value=text
     return askBrain(true)
@@ -444,7 +444,7 @@ function socialPlanner(){
  return '<section class=card><h2>Schedule a social post</h2><p>Facebook, Instagram, X and Reddit via Postiz. Choose one account per post.</p>'+
  button('Load connected accounts','loadChannels(this)')+
  '<p id=postStatus role=status></p><div id=postFields hidden><select aria-label="Social account" id=postChannel onchange="showPostFields()"></select><textarea id=postText placeholder="Write your post"></textarea><div id=redditFields><input id=postTitle placeholder="Reddit title"><input id=community placeholder="Subreddit without r/"></div><div id=imageFields><input id=mediaId placeholder="Postiz image ID"><input id=mediaUrl placeholder="Postiz image URL"></div><label>Local posting time<input type=datetime-local id=postDate></label>'+button('Review and schedule','scheduleSocial(this)')+'</div>'+
- group('SocialPost').map(x=>'<div class=row><span>'+esc(x.title)+' · '+esc(new Date(x.when).toLocaleString())+' · '+(x.cancelled?'Cancelled':Date.parse(x.when)<=Date.now()?'Check delivery in Postiz':'Scheduled')+'</span>'+(x.cancelled||Date.parse(x.when)<=Date.now()?'':button('Cancel post','cancelSocial(this)').replace('<button','<button data-post="'+esc(x.id)+'"'))+'</div>').join('')+'</section>'
+ socialRows()+'</section>'
 }
 async function loadChannels(btn){
  const out=$('#postStatus')
@@ -476,23 +476,8 @@ async function scheduleSocial(btn){
  if(!$('#redditFields').hidden)Object.assign(post,{title:$('#postTitle').value,community:$('#community').value})
  if(!$('#imageFields').hidden)Object.assign(post,{mediaId:$('#mediaId').value,mediaUrl:$('#mediaUrl').value})
  const title=account.text+' '+(post.community?'r/'+post.community+' '+post.title:'')
- if(!confirm('Publish on '+title+' at '+date.toString()+'?\n'+text+'\n'+(post.mediaUrl||'')))return
- btn.disabled=true
- try{
-  const result=await api('social','POST',post)
-  if(!locked)add({kind:'SocialPost',title,when:post.date,remote:result.id,date:post.date.slice(0,10)})
- }catch(e){out.textContent=e.message}finally{btn.disabled=false}
+ startBusiness({...post,kind:'schedule',type:account.dataset.type,account:account.text})
 }
-async function cancelSocial(btn){
- const x=group('SocialPost').find(row=>row.id===btn.dataset.post)
- if(!x||locked||!confirm('Cancel the scheduled post on '+x.title+'?'))return
- btn.disabled=true
- try{
-  await api('social','POST',{action:'cancel',id:x.remote})
-  if(!locked){x.cancelled=true;save()}
- }catch(e){alert(e.message)}finally{btn.disabled=false}
-}
-
 function resumeWork(index){
  const turn=turns[index]
  if(locked||chatBusy||!turn?.work)return
@@ -668,7 +653,7 @@ function pushNotice(message){
  for(const el of document.querySelectorAll('[data-push]'))el.textContent=message
 }
 function pushTimes(){
- const times=new Set()
+ const times=new Set(group('BusinessReport').map(x=>x.notifyAt).filter(Boolean))
  for(const item of reminderPlan()){
   // Only user-created schedules, not the default daily reports.
   if(['morning','evening','auditor','gst','auditor-last'].includes(item.id))continue

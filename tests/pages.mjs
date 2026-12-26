@@ -69,14 +69,17 @@ for(const identifier of ['facebook','instagram','x','reddit']){
  let received
  globalThis.fetch=async(url,options)=>{
   if(url.endsWith('/api/status'))return Response.json({sync:true})
+  if(url.endsWith('/api/claim'))return Response.json(JSON.parse(options.body))
   assert.equal(options.headers.Authorization,'fake')
   if(url.endsWith('/integrations'))return Response.json([{identifier,id:'one',name:'Testing'}])
   if(options.method==='DELETE')return new Response(null,{status:204})
   received=JSON.parse(options.body)
   return Response.json([{postId:'example'}])
  }
- assert.equal((await sendPost({action:'schedule',date:new Date(Date.now()+600000).toISOString(),text:'Test',channel:'one',title:'test',community:'Test',mediaId:'example',mediaUrl:'https://media.test/a.jpg'})).status,200)
+ assert.equal((await sendPost({action:"schedule"})).status,400)
+ assert.equal(received,undefined)
+ assert.equal((await sendPost({approved:true,operation:crypto.randomUUID(),action:'schedule',date:new Date(Date.now()+600000).toISOString(),text:'Test',channel:'one',title:'test',community:'Test',mediaId:'example',mediaUrl:'https://media.test/a.jpg'})).status,200)
  assert.equal(received.posts[0].settings.__type,identifier)
  assert.equal(received.type,'schedule')
- assert.equal((await sendPost({action:'cancel',id:'example'})).status,200)
+ assert.equal((await sendPost({approved:true,operation:crypto.randomUUID(),action:'cancel',id:'example'})).status,200)
 }

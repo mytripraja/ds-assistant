@@ -1,0 +1,274 @@
+// Only the inline Confirm handler can dispatch reviewed work.
+const platformMarks={facebook:'ⓕ Facebook',instagram:'◎ Instagram','instagram-standalone':'◎ Instagram',x:'𝕏',reddit:'ⓡ Reddit'}
+function startBusiness(draft){
+ if(locked||chatBusy)return
+ turns.push({role:'assistant',content:'Review before continuing.',business:{...draft,state:'Draft',operation:crypto.randomUUID()}})
+ go('Chat');updateChat()
+}
+function businessCommand(s){
+ if(/\b(daily|weekly) business report\b/i.test(s)){
+  turns.push({role:'user',content:s},{role:'assistant',content:businessReport(/weekly/i.test(s)?7:1,day)})
+  updateChat();return true
+ }
+ if(!/\b(post|publish|share|schedule)\b/i.test(s)||!/(\b(facebook|instagram|insta|reddit|redit|twitter|x)\b|\b(draft|create|schedule|write) (a )?(social )?post\b)/i.test(s))return false
+ const type=/instagram|insta/i.test(s)?'instagram':/facebook/i.test(s)?'facebook':/redd?it/i.test(s)?'reddit':/twitter|\bx\b/i.test(s)?'x':''
+ const {date,time}=readWhen(s)
+ const subject=s.match(/about (.+?)(?: and schedule| tomorrow| today| at \d|$)/i)?.[1]
+ const brand=s.match(/post for (.+?) about/i)?.[1]
+ const text=s.match(/[“"]([^”"]+)[”"]/)?.[1]||(subject?'Interested in '+subject+'? Contact '+(brand||'us')+' to discuss your options.':'')
+ turns.push({role:'user',content:s})
+ const local=date&&time?new Date(date+'T'+time):null
+ startBusiness({kind:'schedule',text,type,date:local&&!isNaN(+local)?local.toISOString():''})
+ return true
+}
+function localStamp(date){
+ if(!date||!Number.isFinite(+new Date(date)))return ''
+ const d=new Date(date)
+ return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
+}
+function businessCard(t,i){
+ const b=t.business,post=b.kind==='schedule',mail=b.kind==='mail'
+ const action=(name,cmd)=>button(name,"businessClick("+i+",'"+cmd+"',this)")
+ const field=(k,label,type='text')=>'<label>'+label+'<input name="'+k+'" type="'+type+'" value="'+esc(b[k]||'')+'"></label>'
+ let html='<b>'+esc((b.test?'Test / Sandbox · ':'')+b.state)+'</b> · '+esc(b.kind==='cancel'?'Cancel scheduled post':post?platformMarks[b.type]||'Social post':mail?'Gmail':b.type||'WhatsApp')
+ html+='<p>'+esc([b.sender,b.to,b.account,b.subject,b.when&&new Date(b.when).toLocaleString()].filter(Boolean).join(' → '))+'</p>'
+ if(b.editing){
+  if(post)html+='<select aria-label="Posting account" name=channel><option value="">Choose a connected account</option></select>'+action('Load accounts','load')+'<label>Local posting time<input name=when type=datetime-local value="'+localStamp(b.date)+'"></label>'+field('mediaId','Instagram · Postiz image ID')+field('mediaUrl','Instagram · image URL')+field('title','Reddit title')+field('community','Subreddit')
+  html+='<textarea aria-label="Draft text" rows=4>'+esc(b.text)+'</textarea>'+action('Review changes','review')+action('Cancel','cancel')
+ }else{
+  html+='<p>'+esc(b.text)+'</p>'
+  if(post)html+='<p>'+esc([b.date?new Date(b.date).toString():'Choose time',b.channel?'':'Edit to select an account',b.mediaUrl||'▧ No media',b.mediaId,b.title,b.community].filter(Boolean).join(' · '))+'</p>'
+  if(b.kind==='handoff')html+='<p>Open an external draft only. Check the sender before sending. WhatsApp receives the number and text in the URL.</p>'
+  if(b.state==='Draft'){
+   if(mail)html+=action('Connect Gmail sender','connect')
+   html+=action('Confirm','confirm')+action('Edit','edit')+action('Cancel','cancel')
+  }else if(b.state==='Failed')html+=action('Retry','retry')
+  else if(b.state==='Pending')html+=' Check delivery on the originating device before starting another draft.'
+  if(b.remote)html+='<small>'+esc(b.remote)+'</small>'
+ }
+ return '<section class="business actionCard">'+html+'<div role=status></div></section>'
+}
+async function businessClick(i,cmd,btn){
+ const t=turns[i],b=t?.business,root=btn.closest('.business'),out=root.querySelector('[role=status]')
+ if(locked||chatBusy||!btn.isConnected||!b)return
+ if(cmd==='retry'&&b.state==='Failed'){
+  b.state='Replaced';
+  startBusiness({...b,remote:'',editing:b.kind!=='cancel'});return
+ }
+ if(b.state!=='Draft')return
+ if(cmd==='cancel'){delete t.business;t.content='Discarded. No request sent.';return updateChat()}
+ if(cmd==='connect')return connectGoogle('GmailSend',out,g=>out.textContent='Selected '+g.email+'. Check the sender above.')
+ if(cmd==='load'){
+  try{
+   const {channels}=await api('social','POST',{action:'channels'})
+   const select=root.querySelector('select')
+   select.options.length=1
+   for(const c of channels){
+    const opt=new Option(c.identifier+' · '+c.name,c.id)
+    opt.dataset.type=c.identifier;select.add(opt)
+    if(c.id===b.channel)opt.selected=true
+   }
+   out.textContent=channels.length?'Select one account.':'Connect accounts in Postiz first.'
+  }catch(e){out.textContent=e.message}
+  return
+ }
+ if(cmd==='edit'){
+  if(b.kind==='cancel'){delete t.business;t.content='Cancellation discarded. Select a post in Planner.';persist();return go('Planner')}
+  b.editing=true;updateChat();return
+ }
+ if(cmd==='review'&&b.editing){
+  const text=root.querySelector('textarea').value.trim()
+  if(!text)return out.textContent='Enter the message.'
+  if(b.kind==='schedule'){
+   const opt=root.querySelector('select').selectedOptions[0],val=k=>root.querySelector('[name='+k+']').value.trim(),date=new Date(val('when'))
+   if(!opt.value||!(+date>Date.now()+60000))return out.textContent='Select an account and a time over one minute ahead.'
+   const type=opt.dataset.type
+   Object.assign(b,{channel:opt.value,account:opt.text,type,date:date.toISOString(),mediaId:type.startsWith('instagram')?val('mediaId'):'',mediaUrl:type.startsWith('instagram')?val('mediaUrl'):'',title:type==='reddit'?val('title'):'',community:type==='reddit'?val('community'):''})
+  }
+  Object.assign(b,{text,editing:false});return updateChat()
+ }
+ if(cmd!=='confirm'||b.editing)return
+ const grant=grants.get('GmailSend')
+ if(b.kind==='mail'&&(!(grant?.until>Date.now())||grant.email!==b.sender))return out.textContent='Connect Gmail sender using '+b.sender+' first.'
+ if(b.kind==='schedule'&&(!b.channel||!b.text||!(Date.parse(b.date)>Date.now()+60000)))return out.textContent='Edit to choose the account, caption and time.'
+ if(b.kind==='handoff'){
+  const link=messageLink(b.type,b.to,b.text)
+  if(!link)return out.textContent='Invalid destination.'
+  b.state='Handoff';t.content='Opening your draft. Delivery is unverified.';updateChat()
+  location.href=link+(b.subject?'&subject='+encodeURIComponent(b.subject):'');return
+ }
+ b.state='Pending';t.content='Working on it…';updateChat()
+ try{
+  const payload={...b,approved:true,action:b.kind}
+  const r=b.kind==='mail'?await sendGmail(b,grant):await api(b.kind==='reply'?'leads':'social','POST',payload)
+  if(locked)return
+  if(r.error||typeof r.id!=='string'||!r.id.trim()||(b.kind==='reply'&&(!r.id.startsWith('wamid.')||r.test!==b.test))||(b.kind==='cancel'&&(!r.cancelled||r.id!==b.id)))throw Error('Missing provider receipt.')
+  b.remote=r.id;b.state=b.kind==='schedule'?'Scheduled':b.kind==='cancel'?'Cancelled':'Accepted'
+  if(b.kind==='schedule')data.unshift({id:b.operation,kind:'SocialPost',title:b.account,date:localStamp(b.date).slice(0,10),when:b.date,remote:r.id,status:b.state,text:b.text,draft:JSON.stringify({...b,remote:''})})
+  if(b.kind==='cancel')for(const x of group('SocialPost'))if(x.remote===b.id)x.cancelled=true
+  t.content='✅ Confirmed · '+b.state
+ }catch(e){b.state='Failed';t.content='❌ Failed — '+e.message+' Check delivery before retrying.'}
+ if(!locked){persist();if(page==='Chat'&&!chatBusy)render()}
+}
+function socialRows(){
+ return group('SocialPost').map((x,i)=>'<div class=card>'+esc(x.title+' · '+new Date(x.when).toLocaleString()+' · '+(x.cancelled?'Cancelled':x.status||'Scheduled')+' · '+x.remote)+(x.cancelled?'':button('Check status','socialCheck('+i+',this)')+(x.status==='Failed'&&x.draft?button('Retry','startBusiness(JSON.parse(group(\'SocialPost\')['+i+'].draft))'):Date.parse(x.when)>Date.now()?button('Cancel post','reviewCancellation('+i+')'):''))+'</div>').join('')
+}
+function reviewCancellation(i){
+ const x=group('SocialPost')[i]
+ startBusiness({kind:'cancel',id:x.remote,account:x.title,when:x.when,text:x.text||x.remote})
+}
+async function socialCheck(i,btn){
+ const x=group('SocialPost')[i]
+ try{
+  const result=await api('social','POST',{action:'status',date:x.when,id:x.remote})
+  if(result.id!==x.remote)throw Error('Unverified post')
+  if(!locked&&btn.isConnected){x.status=result.status;save()}
+ }catch(e){btn.textContent=e.message+' · Retry'}
+}
+
+const gmailBase='https://gmail.googleapis.com/gmail/v1/users/me/messages'
+let unread=[]
+async function readInbox(out,grant=grants.get('Gmail')){
+ if(!(grant?.until>Date.now()))return connectGoogle('Gmail',out,g=>readInbox(out,g))
+ out.textContent='Reading unread messages…'
+ try{
+  const get=url=>googleRead(grant.token,gmailBase+url)
+  const list=await get('?labelIds=INBOX&labelIds=UNREAD&maxResults=10')
+  const items=await Promise.all((list.messages||[]).map(async ref=>{
+   const m=await get('/'+encodeURIComponent(ref.id)+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Message-ID')
+   const header=k=>m.payload.headers.find(h=>h.name.toLowerCase()===k)?.value||''
+   const from=header('from')
+   return {sender:grant.email,from,to:from.match(/<([^<>]+)>$/)?.[1]||from,subject:header('subject'),mid:header('message-id'),threadId:m.threadId,summary:(m.snippet||'').split(/(?<=[.!?])\s/).slice(0,2).join(' ').slice(0,320)}
+  }))
+  if(!locked&&out.isConnected&&grants.get('Gmail')===grant){
+   unread=items;render();$('#bizStatus').textContent=items.length?'Latest unread excerpts · '+grant.email:'No unread inbox messages.'
+  }
+ }catch(e){out.textContent=e.message}
+}
+function mailDraft(i){
+ const {sender,to,subject,mid,threadId}=unread[i]
+ if(!emailOK(to))return alert('Check the sender address in Gmail first.')
+ startBusiness({kind:'mail',sender,to,subject,mid,threadId,text:'Thank you for your email. I’ll review the details and get back to you.'})
+}
+async function sendGmail(b,grant){
+ if(!emailOK(b.to)||!emailOK(b.sender)||!b.threadId||!/^<[^<>\s]+>$/.test(b.mid))throw Error('Invalid email headers. Check the original message.')
+ const base64=text=>btoa(Array.from(new TextEncoder().encode(text),n=>String.fromCharCode(n)).join(''))
+ const raw=['From: '+b.sender,'To: '+b.to,'Subject: =?UTF-8?B?'+base64(b.subject)+'?=','In-Reply-To: '+b.mid,'References: '+b.mid,'MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: base64','',base64(b.text).match(/.{1,76}/g).join('\r\n')].join('\r\n')
+ const claim=await api('claim','POST',{id:b.operation})
+ if(claim.id!==b.operation||locked||grants.get('GmailSend')!==grant)throw Error('Could not verify submission.')
+ const r=await fetch(gmailBase+'/send',{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),headers:{Authorization:'Bearer '+grant.token,'Content-Type':'application/json'},body:JSON.stringify({threadId:b.threadId,raw:base64(raw).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')})})
+ if(r.status!==200)throw Error('Gmail did not verify sending. Check Sent and reconnect.')
+ return r.json()
+}
+function leadRows(){
+ return group('Lead').sort((a,b)=>b.at-a.at)
+}
+async function loadLeads(){
+ const out=$('#bizStatus')
+ try{
+  const {test,leads}=await api('leads')
+  if(locked||!out.isConnected)return
+  for(const x of leads){
+   if(data.some(y=>y.kind==='Lead'&&y.key===x.id))continue
+   const id=x.id.slice(0,32).replace(/^(........)(....)(....)(....)(.*)$/,'$1-$2-$3-$4-$5')
+   data.unshift({...x,key:x.id,id,kind:'Lead',title:x.name,date:localStamp(x.at).slice(0,10),test})
+  }
+  save();$('#bizStatus').textContent=(test?'Test / Sandbox':'WhatsApp Business')+' · '+leads.length+' recent messages'
+ }catch(e){out.textContent=e.message}
+}
+function leadDraft(i){
+ const x=leadRows()[i]
+ startBusiness({kind:'reply',to:x.from,lead:x.key,test:x.test,text:'Hi '+x.name+', thanks for contacting us. Could you share the best time for a follow-up?'})
+}
+function followUp(i,mail=false){
+ const x=mail?unread[i]:leadRows()[i]
+ reviewWork('Tasks',mail?{title:(x.summary||x.subject).slice(0,150),gmailThread:x.threadId}:{title:'Follow up with '+x.name,leadId:x.id})
+}
+async function adsCheck(btn){
+ const out=$('#bizStatus')
+ btn.disabled=true;out.textContent='Checking account access…'
+ try{out.textContent=(await api('services/AdsCheck')).rows.join('\n\n')}
+ catch(e){out.textContent=e.message}
+ finally{btn.disabled=false}
+}
+const docKinds=['Domains','Vehicle','Rent','Solar']
+function saveDocument(){
+ const val=k=>$('#doc'+k).value.trim()
+ const title=val('Name'),link=val('URL')
+ try{if(!title||new URL(link).protocol!=='https:')throw Error()}
+ catch{return $('#bizStatus').textContent='Enter a title and an HTTPS link.'}
+ add({kind:'Document',title,link,module:val('Module'),notes:val('Notes'),date:day})
+}
+function docRows(p){
+ return group('Document').filter(x=>p==='Documents'||p===x.module).map(x=>'<article class=card>'+esc(x.module)+' · '+(/^https:\/\//i.test(x.link)?'<a target=_blank rel="noopener noreferrer" href="'+esc(x.link)+'">'+esc(x.title)+'</a>':esc(x.title))+'<p>'+esc(x.notes)+'</p></article>').join('')
+}
+function businessPanel(p){
+ let h=''
+ const open=(page,label=page)=>button(label,"go('"+page+"')")
+ if(p==='Mail'&&!(grants.get('Gmail')?.until>Date.now()))unread=[]
+ if(p==='Inbox')return open('Leads','WhatsApp leads')+open('Mail','Unread email')
+ if(p==='Connections')return open('Settings','Check Meta Ads permissions')
+ if(docKinds.includes(p))return '<h2>Documents</h2>'+open('Documents','Index a document')+docRows(p)
+ if(p==='Leads')h=button('Refresh WhatsApp','loadLeads()')+leadRows().map((x,i)=>'<article class=card><b>'+esc((x.test?'Test / Sandbox · ':'')+x.name+' · +'+x.from)+'</b><small>'+esc(new Date(x.at).toLocaleString())+'</small><p>'+esc(x.text)+'</p>'+button('Draft reply','leadDraft('+i+')')+button('Follow up','followUp('+i+')')+'</article>').join('')
+ else if(p==='Mail')h=button('Summarize unread',"readInbox($('#bizStatus'))")+button('Disconnect Gmail',"unread=[];grants.delete('Gmail');grants.delete('GmailSend');render()")+unread.map((x,i)=>'<article class=card><b>'+esc(x.subject)+'</b><small>'+esc(x.from)+'</small><p>'+esc(x.summary)+'</p>'+button('Draft reply','mailDraft('+i+')')+button('Create task','followUp('+i+',true)')+'</article>').join('')
+ else if(p==='Documents')h='<div class=card><label>Module<select id=docModule>'+docKinds.map(k=>'<option>'+k+'</option>').join('')+'</select></label><input id=docName placeholder="Document title"><input id=docURL placeholder="https://…"><textarea id=docNotes placeholder="Private notes"></textarea>'+button('Save reference','saveDocument()')+'</div>'+docRows(p)
+ else if(p==='Settings')h='<h2>Meta Ads · Connection & permission checker</h2><p>Read only · Last 7 days · up to 5 accounts and 50 campaigns each</p>'+button('Check permissions and campaigns','adsCheck(this)')+open('Connections')
+ else if(p==='Reports')h=reportDesk()
+ else return ''
+ return '<section class=business><p role=status id=bizStatus></p>'+h+'</section>'
+}
+
+function businessReport(days,end){
+ const start=offsetDate(end,1-days)
+ const during=kind=>group(kind).filter(x=>x.date>=start&&x.date<=end)
+ const total=(items,fields,unit='₹')=>{
+  if(!items.length)return 'no records'
+  const values=items.flatMap(x=>fields.map(k=>x[k]??(k==='igst'?0:NaN)))
+  if(values.some(v=>!String(v).trim()||!Number.isFinite(Number(v))))return 'incomplete records'
+  const sum=values.reduce((n,x)=>n+Math.round(Number(x)*100),0)/100
+  return unit==='₹'?money(sum):sum+' '+unit
+ }
+ const posts=during('SocialPost').filter(x=>x.remote&&!x.cancelled)
+ const tasks=during('Task')
+ return ['# '+(days===1?'Daily':'Weekly')+' business report',start+' to '+end+' · DS vault snapshot · local dates','',
+ '- Tasks due: '+tasks.length+' ('+tasks.filter(x=>x.done).length+' complete)',
+ '- Billing: '+during('Invoice').length+' invoices · including tax '+total(during('Invoice'),['taxable','cgst','sgst','igst'])+' · '+during('Request').length+' billing requests due',
+ '- Accounts on file: '+group('Account').length+' · recorded expenses '+total(during('Expense'),['amount']),
+ '- Domains due: '+during('Domain').length+' · '+tasks.filter(x=>x.section==='Domains').length+' related tasks',
+ '- Vehicle: '+group('Vehicle').length+' on file · '+tasks.filter(x=>x.section==='Vehicle').length+' tasks due',
+ '- Rent due: '+total(during('Rent'),['amount']),
+ '- Solar generation: '+total(during('Solar'),['kwh'],'kWh'),
+ '- Leads: '+new Set(during('Lead').filter(x=>x.test===false).map(x=>x.from)).size+' distinct WhatsApp senders imported (live only)',
+ '- Social posts by scheduled date: '+posts.length+' · '+posts.filter(x=>x.status==='Published').length+' verified published · '+posts.filter(x=>x.status==='Failed').length+' failed','',
+ 'Refresh Leads and check post status in Planner before reporting. Counts reflect saved records only.'].join('\n')
+}
+function reportDesk(){
+ return '<p>Daily or rolling seven days. Scheduled reports run on an unlocked device. Missed runs catch up on unlock. Enable Web Push in Routines for a private alert.</p>'+[1,7].map(n=>{
+  const x=group('ReportSchedule').find(x=>x.days===n)
+  return '<article class=card><h2>'+(n===1?'Daily':'Weekly · Sundays')+'</h2><label>Local time<input type=time id=rt'+n+' value="'+esc(x?.time||'')+'"></label><label><input id=rn'+n+' type=checkbox '+(x?.notify?'checked':'')+'> Push when ready</label>'+button('Save schedule','setReport('+n+')')+(x?.time?button('Turn off','setReport('+n+',true)'):'')+'<pre>'+esc(businessReport(n,day))+'</pre>'+button('Export Markdown',"file('DS-"+n+"-'+day+'.md',businessReport("+n+",day),'text/markdown')")+'</article>'
+ }).join('')+'<h2>Scheduled archive</h2>'+group('BusinessReport').map((x,i)=>'<details><summary>'+esc(x.title)+'</summary><pre>'+esc(x.body)+'</pre>'+button('Download',"file('DS-report.md',group('BusinessReport')["+i+"].body,'text/markdown')")+'</details>').join('')
+}
+function setReport(days,off=false){
+ const time=off?'':$('#rt'+days).value
+ if(!off&&!time)return $('#bizStatus').textContent='Choose a time.'
+ const id='da110000-0000-4000-8000-00000000000'+days
+ data=data.filter(x=>x.id!==id)
+ data.unshift({kind:'ReportSchedule',key:'schedule',days,time,id,notify:!off&&$('#rn'+days).checked,from:localStamp(Date.now()).slice(0,10)})
+ save();dueReports()
+}
+function dueReports(){
+ const now=localStamp(Date.now()),today=now.slice(0,10)
+ let changed=false
+ for(const x of group('ReportSchedule')){
+  if(!x.time)continue
+  let date=offsetDate(today,now.slice(11)<x.time?-1:0)
+  if(x.days===7)date=offsetDate(date,-new Date(date+'T12:00').getDay())
+  for(let n=0;date>=x.from&&n<30;n++,date=offsetDate(date,-x.days)){
+   const id='da120000-0000-4000-8000-000'+x.days+date.replaceAll('-','')
+   if(data.some(r=>r.id===id))break
+   data.unshift({id,kind:'BusinessReport',title:date+(x.days===1?' · Daily':' · Weekly'),date,body:businessReport(x.days,date),notifyAt:x.notify&&!n?Date.now()+90000:0})
+   changed=true
+  }
+ }
+ if(changed){persist();if(page==='Reports')render()}
+}

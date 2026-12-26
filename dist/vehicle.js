@@ -125,6 +125,7 @@ function editComplaint(id){
 function handoffComplaint(id){
  const x=editComplaint(id)
  if(!emailOK(x.to)||!emailOK(x.sender)||!x.title||!x.body)return alert('Check the draft.')
+ if(cloudMode)return startBusiness({kind:'handoff',to:x.to,sender:x.sender,type:'Email',subject:x.title,text:x.body})
  if(!confirm('Open the mail app with this draft? Select '+x.sender+' there and verify the recipient before pressing Send.\n\nTo: '+x.to+'\n'+x.title+'\n\n'+x.body))return
  location.href='mailto:'+x.to+'?subject='+encodeURIComponent(x.title)+'&body='+encodeURIComponent(x.body)
 }

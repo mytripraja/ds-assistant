@@ -67,6 +67,7 @@ function openSnapshot(v,base){
  threadId=v.threadId||'main'
  if(cloudMode&&typeof turns!=="undefined")turns=Array.isArray(v.chat)?v.chat:[]
  if(cloudMode&&typeof turns!=='undefined')for(const t of turns){
+  if(t.business?.state==='Pending'){t.business.state='Failed';t.content='Submission interrupted. Check delivery before retrying.'}
   if(t.action?.state==='pending'){
    t.action.state='failed'
    t.content='Verification was interrupted. Check the saved item or retry.'
@@ -169,7 +170,7 @@ async function syncNow(){
    if(!valid()||before!==JSON.stringify(wireRecords()))return
    if(changed){
     const temp=data.filter(x=>x.expires||x.audio||x.kind==='Note')
-    if(cloudMode&&page==='Chat'&&(chatBusy||listener||document.activeElement?.matches?.('.actionCard input'))){
+    if(cloudMode&&page==='Chat'&&(chatBusy||listener||document.activeElement?.matches?.('.actionCard input,.business input,.business textarea,.business select'))){
      statusText('Syncing…')
      return
     }

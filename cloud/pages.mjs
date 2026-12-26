@@ -3,11 +3,14 @@ const backend='https://ds-assistant.mytripraja.workers.dev'
 export default {
  async fetch(request,env){
   const {pathname,origin}=new URL(request.url)
+  if(pathname==='/api/whatsapp/webhook'&&['GET','POST'].includes(request.method)){
+   return fetch(backend+pathname+new URL(request.url).search,{method:request.method,headers:{'x-hub-signature-256':request.headers.get('x-hub-signature-256')||''},body:request.body,redirect:'error'})
+  }
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
   const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect)$/)?.[1]
-  const routes={'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
-  const service=pathname.match(/^\/api\/services\/(WhatsApp|Facebook|Instagram|MetaAds|Notion)$/)?.[1]
+  const routes={'/api/leads':['GET','POST'],'/api/claim':['POST'],'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
+  const service=pathname.match(/^\/api\/services\/(WhatsApp|Facebook|Instagram|MetaAds|AdsCheck|Notion)$/)?.[1]
   const social=pathname==='/api/social'
   if(social)routes[pathname]=['POST']
   if(meta)routes[pathname]=['POST']
@@ -32,8 +35,16 @@ export default {
   if(!upstream.headers.get('content-type')?.includes('application/json'))return Response.json({error:'Backend unavailable'},{status:502})
   if(meta||service||social){
    if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})
-   if(social)return socialSchedule(request,env)
-   if(meta||['Instagram','Facebook','MetaAds'].includes(service))return handleMeta(meta||service,request,env,token)
+   if(social){
+    const q=await request.clone().json().catch(()=>null)
+    if(['schedule','cancel'].includes(q?.action)){
+     if(q.approved!==true||!q.operation)return Response.json({error:'Confirm the reviewed post first.'},{status:400})
+     const receipt=await fetch(backend+'/api/claim',{method:'POST',headers,redirect:'error',body:JSON.stringify({id:q.operation})})
+     if(receipt.status!==200||(await receipt.json()).id!==q.operation)return Response.json({error:'Already attempted or unavailable. Check the Postiz queue.'},{status:409})
+    }
+    return socialSchedule(request,env)
+   }
+   if(meta||['Instagram','Facebook','MetaAds','AdsCheck'].includes(service))return handleMeta(meta||service,request,env,token)
    return servicePreview(service,env)
   }
   if((session||pathname==='/api/status')&&upstream.ok&&token){
@@ -106,7 +117,7 @@ async function handleMeta(action,req,env,session){
  const set=(key,value,age)=>headers.append('Set-Cookie','__Host-dsm'+key+'='+value+'; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age='+age)
  const get=key=>(req.headers.get('Cookie')||'').split(/; */).find(s=>s.startsWith('__Host-dsm'+key+'='))?.slice(11+key.length)
  if(action==='disconnect'){set('state','',0);set('grant','',0);return reply({ok:true})}
- const ads=action==='MetaAds',preview=ads||action==='Facebook'||action==='Instagram'
+ const ads=action==='MetaAds'||action==='AdsCheck',preview=ads||action==='Facebook'||action==='Instagram'
  if(preview&&!ads&&!get('grant')&&env.META_PAGE_TOKEN)return servicePreview(action,env)
  const secret=env.META_APP_SECRET?.trim()
  if(!secret)return fail('Add META_APP_SECRET as a production Pages secret and redeploy DS.',503)
@@ -162,6 +173,37 @@ async function handleMeta(action,req,env,session){
      n===100?'Meta rejected the request. Check the account assignment and API fields.':'Could not load data. Retry shortly.'
     return (e.http?'HTTP '+e.http+(n?', Meta '+n:'')+' · ':'')+detail
    }
+   if(action==='AdsCheck'){
+    const rows=[]
+    let grants
+    try{
+     const result=await query('me/permissions?limit=100')
+     if(Array.isArray(result.data))grants=new Set(result.data.filter(x=>x.status==='granted').map(x=>x.permission))
+    }catch{}
+    for(const scope of ['ads_read','ads_management']){
+     rows.push(scope+' · '+(!grants?'Unknown — permission list unavailable':grants.has(scope)?'Granted':'Missing — check App Dashboard → Marketing API and Facebook Login for Business → Configurations → Permissions. Reconnect Meta after changes.'))
+    }
+    rows.push('Reporting only. DS never changes campaigns or budgets.')
+    let accounts
+    try{accounts=(await query('me/adaccounts?fields=id,name,currency&limit=25')).data}
+    catch(e){return reply({rows:[...rows,reason(e),'Business Settings → Ad accounts → assign View performance to the connected identity. Check the app role for Standard Access.']})}
+    if(!accounts?.length)return reply({rows:[...rows,'No ad account visible. Share the account in Business Settings and reconnect.']})
+    await Promise.all(accounts.slice(0,5).map(async account=>{
+     if(!/^act_\d+$/.test(account.id))return
+     try{
+      const result=await query(account.id+'/insights?level=campaign&date_preset=last_7d&fields=campaign_name,spend,clicks,impressions,actions&limit=50')
+      if(!Array.isArray(result.data))throw Error()
+      if(!result.data.length)rows.push(account.name+' · No campaign activity reported.')
+      for(const c of result.data){
+       const leads=c.actions?.find(a=>a.action_type==='lead')?.value
+       rows.push([account.name,c.campaign_name,(c.spend??'Unavailable')+' '+account.currency,(c.impressions??'Unavailable')+' impressions',(c.clicks??'Unavailable')+' clicks',(leads??'Unreported')+' leads'].join(' · '))
+      }
+      if(result.paging?.next)rows.push('Showing the first 50 campaigns.')
+     }catch(e){rows.push(account.name+' · '+reason(e))}
+    }))
+    if(accounts.length>=5)rows.push('Showing up to five accounts.')
+    return reply({rows})
+   }
    let accounts
    try{
     accounts=(await query('me/adaccounts?fields=id,name,currency&limit=25')).data
@@ -196,12 +238,25 @@ async function socialSchedule(request,env){
   const call=async(path,method='GET',body)=>{
    const r=await fetch(base+path,{method,redirect:'error',headers:{Authorization:env.POSTIZ_API_KEY,'Content-Type':'application/json'},body:body&&JSON.stringify(body)})
    if(!r.ok)throw Error()
-   return method==='DELETE'?{}:r.json()
+   if(method==='DELETE'){
+    if(r.status===204)return {}
+    const receipt=await r.json()
+    if(receipt?.error||!(receipt===true||receipt?.success===true||receipt?.id===path.slice(7)))throw Error()
+    return {}
+   }
+   return r.json()
   }
   const q=await request.json()
+  if(q.action==='status'&&typeof q.id==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(q.id)){
+   const at=Date.parse(q.date)
+   const params=new URLSearchParams({startDate:new Date(at-86400000).toISOString(),endDate:new Date(at+86400000).toISOString()})
+   const item=(await call('/posts?'+params)).posts?.find(p=>p.id===q.id)
+   if(!item)return reply({error:'Post not found in Postiz for this date.'},404)
+   return reply({id:item.id,status:({PUBLISHED:'Published',ERROR:'Failed',QUEUE:'Scheduled',DRAFT:'Draft'})[item.state]||'Unverified'})
+  }
   if(q.action==='cancel'&&/^[\w-]{1,120}$/.test(q.id)&&typeof q.id==='string'){
    await call('/posts/'+q.id,'DELETE')
-   return reply({cancelled:true})
+   return reply({cancelled:true,id:q.id})
   }
   const channels=(await call('/integrations')).filter(x=>!x.disabled&&!x.reconnectSuggested&&['facebook','instagram','instagram-standalone','reddit','x'].includes(x.identifier)).map(({id,name,identifier})=>({id,name,identifier}))
   if(q.action==='channels')return reply({channels})
@@ -220,7 +275,7 @@ async function socialSchedule(request,env){
    settings.subreddit=[{value:{subreddit:q.community,title:q.title,type:'self',url:'',is_flair_required:false,flair:null}}]
   }
   const result=await call('/posts','POST',{type:'schedule',date:new Date(q.date).toISOString(),shortLink:false,tags:[],posts:[{integration:{id:q.channel},value:[{content:q.text,image}],settings}]})
-  if(!result[0]?.postId)throw Error()
+  if(typeof result[0]?.postId!=='string'||!/^[a-zA-Z0-9_-]{1,120}$/.test(result[0].postId))throw Error()
   return reply({id:result[0].postId})
  }catch{return reply({error:'Could not confirm with Postiz. Check its queue before retrying.'},502)}
 }

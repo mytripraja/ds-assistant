@@ -269,3 +269,9 @@ body:not(.light) .serviceSearch{color:white}
 .threadPicker{display:flex;gap:.5rem;align-items:center;justify-content:flex-end}
 .threadPicker select{width:auto;max-width:62%;min-width:0}
 .threadPicker button{white-space:nowrap}
+.business{overflow-wrap:anywhere;min-width:0}
+.business pre,.business p,.business [role=status]{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6}
+.business label,.business small{display:block;margin:10px 0}
+.business input:not([type=checkbox]),.business textarea,.business select{display:block;max-width:100%;width:100%;margin:8px 0}
+.business button{margin:5px 6px 5px 0}
+.business.actionCard{display:block;max-width:38rem;padding:16px;border:1px solid #8982ce80;border-radius:18px}

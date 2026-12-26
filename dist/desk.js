@@ -67,6 +67,7 @@ async function review(id){
  let x=record(id),a=record(x.account)
  if(!a||a.kind!=='Account'||(x.channel&&x.channel!==a.channel))return alert('Add a matching label in Accounts and choose it in Drafts.')
  const link=messageLink(a.channel,x.title,x.body)
+ if(cloudMode&&link)return startBusiness({kind:'handoff',to:x.title,sender:a.title,type:a.channel,text:x.body})
  const notice=link.startsWith('https:')?'WhatsApp will receive this number and text via wa.me. The URL may appear in browser history. Check the WhatsApp account.':link?'Check your sender in the mail app.':'Copy to clipboard and paste in the correct conversation.'
  if(!confirm('From '+a.title+' via '+a.channel+'\nTo '+x.title+'\n\n'+x.body+'\n\n'+notice+' Approve handoff? You must still press Send.'))return
  if(link)location.href=link

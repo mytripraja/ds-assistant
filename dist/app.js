@@ -50,6 +50,7 @@ if(work.length)html+='<h2>'+esc(page)+' work</h2>'+rows(work)
 if(cloudMode&&page==='Today')html=html.replace(/<section class=hero>[\s\S]*?<\/section>/,'<section class="card quickDesk">'+button('Ask DS', "go('Chat')")+button('New task',"go('Tasks')")+button('Connections',"go('Connections')")+'</section>')
 if(cloudMode&&page==='Inbox')html='<h1>Inbox</h1>'+button('Manage connections',"go('Connections')")+'<details><summary>Import from browser or paste a message</summary>'+desktopInbox()+'</details>'
 if(page==='Today')html=html.replace('</section>',()=>'</section>'+'<div class=overview>'+priorityPanel()+spendingWeek()+'</div>').replace('<h2>Upcoming</h2>',button('Reminder schedule',"go('Routines')")+'<h2>Upcoming</h2>')
+if(cloudMode&&typeof businessPanel==='function')html+=businessPanel(page)
 $('main').innerHTML=sharedPanel()+decorate(html);if(page==='Chat'&&$('#history'))$('#history').scrollTop=$('#history').scrollHeight;if(page==='Billing')prices('');if(!cloudMode)addVoiceControls();if(page==='Routines'&&typeof Phone!=='undefined'&&Phone.reminderPlan)phoneSchedule()
 }
 function check(i){let key=month+i;if(data.some(x=>x.key===key)){data=data.filter(x=>x.key!==key);save()}else add({key})}

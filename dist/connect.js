@@ -164,12 +164,7 @@ async function askBrain(spoken=false){
  const s=$('#chatInput').value.trim()
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
- if(cloudMode&&/\b(post|publish|schedule|share)\b/i.test(s)&&/\b(facebook|instagram|insta|reddit|redit|twitter|x)\b/i.test(s)){
-  go('Planner')
-  $('#postStatus').textContent='Choose the account and posting time, then review before publishing.'
-  $('#postText').value=s.match(/[“"]([^”"]+)[”"]/)?.[1]||''
-  return
- }
+ if(cloudMode&&typeof businessCommand==='function'&&businessCommand(s))return
  if(cloudMode&&requestService(s))return
  turns.push({role:'user',content:s})
  const previousWrite=queue,previousFirst=data[0]

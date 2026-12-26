@@ -1,13 +1,14 @@
 (async()=>{
  const label=document.querySelector('p'),btn=document.querySelector('button')
  const [name,id]=location.hash.slice(1).split('/')
+ if(name==='GmailSend')services.GmailSend=['gmail.send','Allow sending reviewed Gmail replies from this account.']
  if(name==='TaskCalendar')services.TaskCalendar=['calendar.events.owned','Allow DS to create reminders. Google grants access to view and edit events on calendars you own.']
  try{
   if(!opener||!Object.hasOwn(services,name)||!services[name][0].includes('.')||!id)throw Error()
   const check=await fetch('/api/status',{headers:{'X-DS':'1'},cache:'no-store'})
   if(!check.ok)throw Error()
   document.querySelector('h1').textContent='Connect '+name
-  label.textContent=name==='TaskCalendar'?services[name][1]:services[name][1]+'. Read only for this session. '+(services[name][0].startsWith('drive')?'Google grants metadata access across Drive.':'')
+  label.textContent=['GmailSend','TaskCalendar'].includes(name)?services[name][1]:services[name][1]+'. Read only for this session. '+(services[name][0].startsWith('drive')?'Google grants metadata access across Drive.':'')
   const script=document.createElement('script')
   script.src='https://accounts.google.com/gsi/client'
   script.onerror=()=>label.textContent='Google sign-in could not load.'
