@@ -15,14 +15,19 @@ localStorage.removeItem('daybook');planSync();return true
 }).catch(()=>{alert('Save failed. Check storage or close other DS tabs. Recent changes may be lost.');return false})
 }
 let salt=revision?bytes(JSON.parse(revision).salt):crypto.getRandomValues(bytes(16))
+let restoreVault=null
 async function checkNewDevice(){
  if(revision||(!edgeHost&&!globalThis.location?.hostname?.endsWith('.pages.dev')))return true
  try{
   if(!edgeHost)throw Error()
   const status=await api('status')
-  if(status.sync===true)return true
- }catch{}
- $('main').innerHTML='<section class=welcome>'+scenery()+'<div><small>DS / PRIVATE</small><h1>Owner access</h1></div></section><section class=entry><h2>Verify this device</h2><p>Sign in with the owner Google account before setting up a vault. First setup requires internet access.</p><a href="https://assistant.deepusiva.com/login">Continue with Google</a></section>'
+  if(status.sync===true){
+   const remote=await api('vault')
+   restoreVault=remote.payload||null
+   return true
+  }
+ }catch(e){diagnostic('Check owner and vault',e)}
+ $('main').innerHTML='<section class=welcome>'+scenery()+'<div><small>DS / PRIVATE</small><h1>Owner access</h1></div></section><section class=entry><h2>Verify this device</h2><p>Sign in with the owner Google account before setting up a vault. First setup requires internet access.</p><p role=status>'+esc(syncDetail)+'</p><a href="https://assistant.deepusiva.com/login">Continue with Google</a></section>'
  return false
 }
 async function gate(){
@@ -33,22 +38,33 @@ async function gate(){
 $('main').innerHTML=lockScreen()
 $('#unlock').onsubmit=async e=>{
 e.preventDefault();let f=e.target
-if(!revision&&f[0].value!==f[1].value)return alert('Passphrases differ')
+if(!revision&&!restoreVault&&f[0].value!==f[1].value)return alert('Passphrases differ')
 f.querySelector('button').disabled=true
-if(!revision&&!await checkNewDevice())return
+if(!revision){
+ const restoring=!!restoreVault
+ if(!await checkNewDevice())return
+ if(restoring!==!!restoreVault)return gate()
+}
 try{
 let base=await crypto.subtle.importKey('raw',enc.encode(f[0].value),'PBKDF2',false,['deriveKey'])
 key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
 if(revision){let v=JSON.parse(revision);data=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(v.iv)},key,bytes(v.cipher))))}
 else data=JSON.parse(localStorage.daybook||'[]')
-openSnapshot(data,base);locked=false;resetIdle();if(edgeHost&&location.hash==='#rent-link')page='Rent';if(edgeHost&&location.hash==='#devices')page='Transfer';save();if(edgeHost)checkGoogle()
-}catch{alert('Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
+if(!revision&&restoreVault){
+ const remote=await decryptCloud(await sealKey(base,un64(restoreVault.salt)),restoreVault)
+ const merged=combine({records:data,clocks:{}},remote)
+ openSnapshot({records:merged.records.filter(x=>x.kind!=='ChatMessage'),clocks:merged.clocks},base)
+ receiveMessages(merged.records)
+ localStorage.syncMode='yes';restoreVault=null
+}else openSnapshot(data,base)
+locked=false;resetIdle();if(edgeHost&&location.hash==='#rent-link')page='Rent';if(edgeHost&&location.hash==='#devices')page='Transfer';save();if(edgeHost)checkGoogle()
+}catch(e){alert(!revision&&restoreVault?diagnostic('Restore cloud vault',e):'Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
 }}
-function stopAudio(){endTalk();if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
+function stopAudio(){if(typeof stopSpeaking==="function")stopSpeaking();endTalk();if(typeof Phone!=='undefined'&&Phone.speakText)Phone.speakText('','en');guiding=false;listener?.abort();listener=null;if(recorder?.state==='recording')recorder.stop();window.speechSynthesis?.cancel()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAudio();else if(!locked)refresh()})
 function refresh(){if(locked)return;if(cloudMode&&typeof dueReports==='function')dueReports();if(data.some(x=>x.expires<=Date.now())||new Date().toDateString()!==new Date(day+'T12:00').toDateString())save()}
 setInterval(()=>{refresh();checkAlerts()},20000)
-function speak(s){if(typeof Phone!=='undefined'&&Phone.speakText)return Phone.speakText(s,localStorage.lang==='ta-IN'?'ta':'en');let v=window.speechSynthesis?.getVoices().find(x=>x.localService&&x.lang.startsWith(/[஀-௿]/.test(s)?'ta':'en'));if(v){let u=new SpeechSynthesisUtterance(s);u.voice=v;speechSynthesis.speak(u)}}
+function speak(s){if(cloudMode&&typeof sayDS==="function")return sayDS(spokenSummary(s));if(typeof Phone!=='undefined'&&Phone.speakText)return Phone.speakText(s,localStorage.lang==='ta-IN'?'ta':'en');let v=window.speechSynthesis?.getVoices().find(x=>x.localService&&x.lang.startsWith(/[஀-௿]/.test(s)?'ta':'en'));if(v){let u=new SpeechSynthesisUtterance(s);u.voice=v;speechSynthesis.speak(u)}}
 async function voice(){
 if(typeof Phone!=='undefined')return nativeVoice()
 if(listener){stopAudio();$('#reply').textContent='Listening stopped.';return}

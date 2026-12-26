@@ -23,6 +23,7 @@ async function checkGoogle(){
   showGoogle('Signed in with Google'+(status.email?' · '+status.email:''),true)
   googleTimer=setTimeout(checkGoogle,Math.max(10000,((status.expires||Date.now()/1000+300)*1000-Date.now()+1000)))
  }catch(e){
+  if(!locked)diagnostic('Google sign-in',e)
   if(!locked)showGoogle(e.status===401?'Google signed out · Sign in to use cloud features':'Could not verify Google sign-in',false)
  }
 }
@@ -103,8 +104,23 @@ async function encryptCloud(k,salt,v){
 async function decryptCloud(k,p){
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(p.iv)},k,un64(p.cipher))
  const v=JSON.parse(new TextDecoder().decode(plain))
- newRecords([],v.records)
+ try{newRecords([],v.records)}catch{throw Error('Invalid encrypted record format. Keep a backup and check the originating device.')}
  return v
+}
+let syncDetail=''
+function diagnostic(step,e){
+ const reason=e.name==='OperationError'?'AES-GCM verification failed. Use the original vault passphrase. A mismatched key or damaged encrypted copy cannot be opened.':
+ e.name==='TimeoutError'?'Request timed out. Check the connection and retry.':
+ e.status?e.message:e instanceof TypeError&&/fetch|network/i.test(e.message)?'Network request failed. Check connectivity.':
+ /^(Missing |Invalid sync|Incomplete cloud|Invalid encrypted|Invalid message|Sync again|No active|Reminder |Vault )/.test(e.message)?e.message:
+ (e.name||'Error')+' during '+step+'. Check the encrypted backup before retrying.'
+ syncDetail=step+' · '+reason
+ console.warn?.('DS sync',syncDetail)
+ showDetail()
+ return syncDetail
+}
+function showDetail(){
+ for(const node of document.querySelectorAll?.('[data-detail]')||[])node.textContent=syncDetail||(!canCloud()?'Device only. Sign in and enable encrypted sync on each device.':'Use the same Google account and vault passphrase on each device.')
 }
 async function api(path,method='GET',body){
  const r=await fetch('/api/'+path,{...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&['status','chat','vault','push'].includes(path)?{signal:AbortSignal.timeout(path==='chat'?45000:10000)}:{}),method,headers:{...(edgeHost&&sessionStorage.dsToken?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})
@@ -113,7 +129,13 @@ async function api(path,method='GET',body){
   if(!locked)showGoogle('Google sign-in required',false)
  }
  if(path==='chat'&&r.status===200&&r.headers?.get('content-type')?.includes('application/x-ndjson'))return readReply(r,showPartial)
- if(path==='vault'&&r.status!==200)throw Object.assign(Error('Vault request failed'),{status:r.status})
+ if(['vault','status','push'].includes(path)&&r.status!==200){
+  const info=await r.json().catch(()=>null)
+  const reason=({wrong_account:'Sign in with the owner Google account.',expired:'Session expired. Sign in again.',missing_token:'Session cookie missing. Allow site cookies and sign in again.',invalid_token:'Invalid session. Sign in again.',unverified_google:'Use a verified Google account.',owner_setup:'Owner configuration missing.',verification_unavailable:'Google verification unavailable.'})[info?.code]
+  const fallback=({401:'Sign in again.',403:'Access denied.',409:'Concurrent edit. Retry sync.',413:'Vault too large.',503:'Service unavailable.'})[r.status]
+  const detail=reason||String(info?.error||fallback||'Request failed.').slice(0,150)
+  throw Object.assign(Error(method+' /api/'+path+' · HTTP '+r.status+' · '+detail),{status:r.status})
+ }
  const v=await r.json()
  if(!r.ok)throw Object.assign(Error(v.error||'Unavailable'),{status:r.status})
  return v
@@ -143,6 +165,7 @@ async function syncNow(){
  if(syncBusy){planSync(4000);return}
  const epoch=syncGeneration
  const valid=()=>!locked&&canCloud()&&epoch===syncGeneration
+ let step='Download vault'
  syncBusy=true;statusText('Syncing…')
  try{
   const {etag,payload}=await api('vault')
@@ -152,7 +175,9 @@ async function syncNow(){
    const salt=payload?un64(payload.salt):crypto.getRandomValues(new Uint8Array(16))
    const k=await sealKey(syncRoot,salt)
    let remote={records:[],clocks:{}}
+   step='Decrypt vault'
    if(payload)remote=await decryptCloud(k,payload)
+   step='Merge vault'
    if(!valid())return
    markChanges()
    const combined=combine({records:wireRecords(),clocks},remote)
@@ -164,35 +189,41 @@ async function syncNow(){
    if(needsUpload){
     const encrypted=await encryptCloud(k,salt,combined)
     if(!valid()||before!==JSON.stringify(wireRecords()))return
+    step='Upload vault'
     tag=(await api('vault','PUT',{etag,payload:encrypted})).etag
     if(!tag)throw Error('Missing receipt')
    }
    if(!valid()||before!==JSON.stringify(wireRecords()))return
    if(changed){
     const temp=data.filter(x=>x.expires||x.audio||x.kind==='Note')
+    if(cloudMode&&page==='Chat'&&listener?.idleWake&&!chatBusy&&!document.activeElement?.matches?.('input,textarea,select'))listener.abort()
     if(cloudMode&&page==='Chat'&&(chatBusy||listener||document.activeElement?.matches?.('.actionCard input,.business input,.business textarea,.business select'))){
      statusText('Syncing…')
      return
     }
+    step='Restore messages'
     receiveMessages(combined.records)
     data=[...combined.records.filter(x=>x.kind!=='ChatMessage'),...temp];clocks=combined.clocks;previous=snapshotMap(wireRecords())
     persist();syncMeals()
-    if(page==='Chat'&&!chatBusy&&!listener&&!$('#chatInput')?.value&&!document.activeElement?.matches?.('input,textarea,select'))render()
+    if(cloudMode&&page==='Chat'&&!chatBusy&&!listener&&!$('#chatInput')?.value&&!document.activeElement?.matches?.('input,textarea,select'))render()
     // Update incoming tasks without destroying a draft in the editor.
     if(page==='Tasks'&&$('#taskRows'))$('#taskRows').innerHTML=taskRows()
     if(!document.activeElement?.matches?.('input,textarea,select')&&['Today','Transfer'].includes(page))render()
    }
    savedClocks=JSON.stringify(clocks);lastTag=tag
   }
+  step='Schedule notifications'
   if(typeof pushSchedule==='function'&&await pushSchedule(lastTag)===false)return
+  syncDetail='';showDetail()
   statusText('Synced · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))
   return true
  }catch(e){
-  if(valid())statusText(e.name==='OperationError'?'Passphrases differ · sync paused':e.status===409?'Retrying changes…':e.status===401?'Sign in again':e.status?'Sync error · '+e.message:'Offline / Device-only · changes pending')
+  if(valid())diagnostic(step,e)
+  if(valid())statusText(e.name==='OperationError'?'Passphrases differ · sync paused':e.status===409?'Retrying changes…':e.status===401?'Sign in again':e.status?'Sync error · '+e.message:'Sync incomplete · open Devices')
  }finally{syncBusy=false;if(valid())planSync(savedClocks===JSON.stringify(clocks)?45000:12000)}
 }
 function cloudPanel(){
- return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+loginButtons()+(hosted?
+ return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+loginButtons()+'<p role=status data-detail>'+esc(syncDetail||(canCloud()?'Sync is enabled.':'Device only. Enable encrypted sync here and on your other devices.'))+'</p>'+(hosted?
  '<p>Google sign-in and encrypted sync are separate. Use this site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Chat threads sync with records. Temporary notes and voice recordings stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?button('Sync now','syncNow()'):'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
  '<p>This installation works locally. For automatic sync use the same private site in both browsers. Move your existing records with encrypted transfer below.</p><a target="_blank" rel="noopener noreferrer" href="'+privateURL+'">Open private site ↗</a>')+'</section>'
 }
@@ -201,9 +232,9 @@ function cloudSwitch(){
  return hosted?'<div class="modeBar">'+button(cloudAI?'✓ Cloud chat':'Cloud chat','switchAI(true)')+button(!cloudAI?'✓ On device':'On device','switchAI(false)')+'</div>':''
 }
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
-async function sendCloud(message,selected=provider,spoken=false){
+async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false){
  const prior=turns.at(-2)
- const include=prior?.source===selected&&prior.role==='assistant'&&$('#includeReply')?.checked
+ const include=!voiceOnly&&prior?.source===selected&&prior.role==='assistant'&&$('#includeReply')?.checked
  if(include){
   let history=''
   for(let i=turns.length-2;i>=1&&i>=turns.length-6;i-=2){
@@ -215,7 +246,7 @@ async function sendCloud(message,selected=provider,spoken=false){
   }
   if(history)message=history+'Follow-up: '+message
  }
- const facts=relevantMemory(message)
+ const facts=voiceOnly?'':relevantMemory(message)
  if(facts&&new TextEncoder().encode(facts+message).length<=1150)message=facts+message
  let ready=edgeHost&&googleOK
  if(!ready){
@@ -230,7 +261,7 @@ async function sendCloud(message,selected=provider,spoken=false){
   }
   return
  }
- if(locked||!confirm((include?'Send the text below to ':'Send the text below to ')+selected+'? Check for private details.\n\n'+message))return
+ if(locked||!voiceOnly&&!confirm((include?'Send the text below to ':'Send the text below to ')+selected+'? Check for private details.\n\n'+message))return
  chatBusy=true;updateChat();showPartial("Thinking…")
  try{
   const instruction='Reply in English only. '
@@ -247,7 +278,7 @@ async function sendCloud(message,selected=provider,spoken=false){
     return
    }
   }
-  if(!locked){turns.push({role:'assistant',content:a.answer?.trim()||'Empty reply. Try again or select another provider.',source:selected});if(page==='Chat'&&!document.hidden&&(spoken||autoRead)&&a.answer?.length<=320)readLast()}
+  if(!locked){turns.push({role:'assistant',content:a.answer?.trim()||'Empty reply. Try again or select another provider.',source:selected});if(typeof voiceReply!=='function'&&page==='Chat'&&!document.hidden&&(spoken||autoRead)&&a.answer?.length<=320)readLast()}
  }catch(e){
   if(!locked)turns.push({role:'assistant',content:edgeHost?(e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
  }finally{chatBusy=false;updateChat()}

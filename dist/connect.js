@@ -106,6 +106,7 @@ function readLast(){
  if(t?.role==='assistant')speak(t.content)
 }
 function updateChat(){
+ if(cloudMode&&page==='Chat'&&typeof voiceReply==='function')queueMicrotask(voiceReply)
  if(!locked&&!chatBusy&&cloudMode&&typeof persist==="function")persist()
  if(locked||page!=='Chat')return
  render()
@@ -157,7 +158,7 @@ function chatPrompt(history){
  return '<|im_start|>system\nYou are DS. Give short, useful answers. Ask for missing details. Never claim to perform actions. You have no access to accounts, devices or live information.<|im_end|>\n'+buf+'<|im_start|>assistant\n<think>\n\n</think>\n\n'
 }
 let chatDraft=null
-async function askBrain(spoken=false){
+async function askBrain(spoken=false,voiceOnly=false){
  if(locked||chatBusy)return
  endTalk()
  spoken=spoken||$('#chatInput').dataset?.spoken==='yes'
@@ -169,7 +170,7 @@ async function askBrain(spoken=false){
  turns.push({role:'user',content:s})
  const previousWrite=queue,previousFirst=data[0]
  const input=s.replace(/^[“”"‘’']+|[“”"‘’']+$/g,'').trim().replace(/\s+/g,' ')
- const direct=cloudMode&&explicitDraft(input)
+ const direct=cloudMode&&explicitDraft(input.replace(/^(?:can|could|would) you (?:please )?(?=(?:add|create|set|schedule|remind)\b)/i,''))
  if(direct&&(spoken||direct.calendar||!workSections.some(([,re])=>re.test(input)))){
   turns.push({role:'assistant',content:direct.calendar?'Review your Google Calendar event.':'Review your task.',action:direct})
   updateChat()
@@ -206,11 +207,10 @@ async function askBrain(spoken=false){
   }finally{chatBusy=false}
   if(locked)return
  }
- if(!answer&&/\b(tasks?|reminders?|to.do list)\b/i.test(s)&&/\b(add|create|save|set|schedule|delete|move|update|reschedule|remove|mark)\b/i.test(s)){
-  answer='No task changed. Try “Add a task to visit the office tomorrow” or open Tasks to edit an entry.'
- }
- const reviewTask=!answer&&(/\b(?:tasks?|reminders?|to[- ]do list)\b/i.test(s)||
-  (/\b(?:today|tomorrow)\b/i.test(normalizePlanDate(s))&&/\b(?:i|i'll|my|add|schedule|remind|visit|go to|meeting|call)\b/i.test(s)))
+ const command=input.replace(/^(?:hey|hi|hello)(?: ds)?[, ]+/i,'').replace(/^(?:(?:can|could|would) you )?(?:please )?/i,'')
+ const taskWrite=/^(?:(?:add|create|save|set|schedule|delete|move|update|reschedule|remove|mark) (?:an? |my |the |new )*(?:tasks?|reminders?|to.do list)\b|remind me\b)/i.test(command)
+ if(!answer&&taskWrite)answer='No task changed. Try “Add a task to visit the office tomorrow” or open Tasks to edit an entry.'
+ const reviewTask=!answer&&/^(?:(?:today|tomorrow)[, ]+)?i(?:['’]ll| (?:want to|need to|plan to|have to|will|must|am going to))\s/i.test(normalizePlanDate(command))&&/\b(?:today|tomorrow)\b/i.test(normalizePlanDate(command))&&!input.includes('?')
  if(reviewTask)answer='What should I put on your schedule? Tell me the task and day, or choose Review task to edit the details.'
  if(task){
   if(!context.answer)answer=taskSentence(task)
@@ -221,11 +221,11 @@ async function askBrain(spoken=false){
   turns.push({role:'assistant',content:answer,reviewTask,work:context.work,taskId:task?.id,pendingTask:task?.date&&!task.time?task.id:null,savedTask:!!task||/^(Saved in Tasks|Task saved|Already in Tasks)/.test(answer)})
   if(!cloudMode)turns=turns.slice(-10)
   updateChat()
-  if(autoRead||spoken)speak(answer)
+  if(!cloudMode&&(autoRead||spoken))speak(answer)
   return
  }
  if(beginVehicle(stripGreeting(s)))return
- if(cloudAI)return sendCloud(s,provider,spoken)
+ if(cloudAI)return sendCloud(s,provider,spoken,voiceOnly)
  if(!engine)await loadBrain(await desktopModel())
  if(locked)return
  if(!engine){

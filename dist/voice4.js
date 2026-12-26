@@ -1,0 +1,161 @@
+// Device-local voice preferences. Vocabulary is part of the encrypted vault.
+const seedWords='DS, deepusiva.com, MyTripRaja, Deepu Siva, Panchayat, GST, solar, domain renewal'
+const voiceMode={on:false,source:'',ticket:null,serial:0,playing:false}
+function vocabulary(){return group('Vocabulary')[0]?.title??seedWords}
+function speechHeaders(){return {'X-DS-Vocabulary':encodeURIComponent(vocabulary().slice(0,360))}}
+function saveVocabulary(){
+ const title=$('#voiceWords').value.replace(/\s+/g,' ').trim()
+ if(!title)return $('#bizStatus').textContent='Enter at least one term.'
+ data=data.filter(x=>x.kind!=='Vocabulary')
+ data.unshift({id:'00000000-0000-4000-8000-000000000004',kind:'Vocabulary',key:'voice',title})
+ save();$('#bizStatus').textContent='Vocabulary updated on this device.'
+}
+function englishVoices(){
+ return (window.speechSynthesis?.getVoices()||[]).filter(v=>/^en\b/i.test(v.lang)).sort((a,b)=>voiceScore(b)-voiceScore(a))
+}
+function voiceScore(v){return (v.localService?4:0)+(/^en[-_]IN$/i.test(v.lang)?2:0)+(v.default?1:0)}
+function fillVoices(){
+ const select=document.querySelector('#dsVoice')
+ if(!select)return
+ select.replaceChildren(new Option('Automatic · prefer local English (India)',''))
+ for(const v of englishVoices())select.add(new Option(v.name+' · '+v.lang+(v.localService?'':' · online'),v.voiceURI))
+ select.value=localStorage.dsVoice||''
+}
+function voiceSettings(){
+ queueMicrotask(fillVoices)
+ return '<article class=card><h2>Voice</h2>'+modeButton()+'<p>Hands-free listens locally in visible Chat. Say Hey DS, wait for the chime, then speak. After a readback, say Confirm, Yes, Edit or Cancel within 7 seconds. Nearby voices can approve actions.</p><label><input type=checkbox '+(autoRead?'checked':'')+' onchange="setRead(this.checked)"> Auto-speak replies and read cards aloud</label><label>English voice<select id=dsVoice onchange="localStorage.dsVoice=this.value"></select></label><label>Speech rate <output>'+(Number(localStorage.dsRate)||1)+'×</output><input type=range min=0.7 max=1.5 step=0.05 value="'+(Number(localStorage.dsRate)||1)+'" oninput="localStorage.dsRate=this.value;this.previousElementSibling.value=this.value+\'×\'"></label><label>Custom vocabulary<textarea id=voiceWords maxlength=360>'+esc(vocabulary())+'</textarea></label><small>Sent with each Groq clip. Avoid private details. Browser fallback may use your browser provider’s servers.</small>'+button('Save vocabulary','saveVocabulary()')+'</article>'
+}
+function modeLabel(){return voiceMode.on?'Hands-free on · Stop':'Hands-free mode'}
+function modeButton(){return button(modeLabel(),'toggleMode()').replace('<button','<button data-mode aria-pressed="'+voiceMode.on+'"')}
+function updateModeButton(){
+ for(const btn of document.querySelectorAll('[data-mode]')){
+  btn.textContent=modeLabel();btn.setAttribute('aria-pressed',voiceMode.on)
+ }
+}
+function setRead(value){autoRead=value;localStorage.dsRead=value?'yes':'no';if(!value)stopSpeaking()}
+function cleanSpeech(text){
+ return String(text).replace(/```[\s\S]*?(?:```|$)/g,' ').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')
+ .replace(/(?:https?:\/\/|www\.)\S+|\{[\s\S]*\}|\[[\s\S]*\]|\b(?:operation|threadId|calendarId|metadata|remote|status)\s*[:=].*/gi,' ')
+ .replace(/[#*`_~>|]+/g,' ').replace(/^\s*[-+]+\s/gm,'').replace(/\s+/g,' ').trim()
+}
+function spokenSummary(text){
+ const clean=cleanSpeech(text)
+ return clean.split(/(?<=[.!?])\s+/).slice(0,2).join(' ').slice(0,320)
+}
+function stopSpeaking(){
+ voiceMode.serial++;voiceMode.playing=false;voiceMode.ticket=null
+ window.speechSynthesis?.cancel()
+}
+function sayDS(text,done){
+ stopSpeaking()
+ if(!window.speechSynthesis||!text||locked||document.hidden)return
+ const id=voiceMode.serial,voices=englishVoices()
+ const voice=voices.find(v=>v.voiceURI===localStorage.dsVoice)||voices[0]
+ const chunks=text.replace(/\bhey[, ]+d\.? *s\b/gi,'DS').match(/.{1,160}(?:\s|$)|\S+/g)||[]
+ function next(){
+  if(id!==voiceMode.serial||locked||document.hidden||page!=='Chat')return
+  if(!chunks.length){voiceMode.playing=false;done?.();return}
+  const u=new SpeechSynthesisUtterance(chunks.shift().trim())
+  if(voice)u.voice=voice
+  u.lang=voice?.lang||'en-IN';u.rate=Number(localStorage.dsRate)||1
+  u.onend=next;u.onerror=()=>{if(id===voiceMode.serial)stopSpeaking()}
+  voiceMode.playing=true;speechSynthesis.speak(u)
+ }
+ next()
+}
+function cardInfo(t){
+ const b=t?.business,a=t?.action
+ if(b?.state==='Draft'){
+  if(b.editing)return ['Finish editing and review your changes.',false]
+  const target=b.to||b.account||''
+  const when=b.date||b.when
+  const action=b.kind==='schedule'?'schedule a post on':b.kind==='cancel'?'cancel the post on':b.kind==='handoff'?'open a draft for':'send a reply to'
+  return ['Ready to '+action+' '+target+(when?' for '+new Date(when).toLocaleString('en-IN'):'')+'. '+cleanSpeech(b.text).slice(0,150),!!target&&(b.kind!=='schedule'||!!b.date)]
+ }
+ if(a?.state==='draft'){
+  const r=a.record
+  if(a.editing)return ['Review the task details on screen and complete any missing fields.',false]
+  const when=r.date===offsetDate(day,1)?'tomorrow':r.date===day?'today':r.date
+  const time=r.time?new Date(r.date+'T'+r.time).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):''
+  return ['Ready to '+(a.calendar?'add to your calendar':a.original?'update':'save')+' '+cleanSpeech(r.title).slice(0,140)+' '+when+(time?' at '+time:'')+(r.amount?' for '+r.amount+' rupees':''),true]
+ }
+}
+function readCard(t){
+ const info=cardInfo(t)
+ if(!info||!autoRead||page!=='Chat'||locked)return
+ const snapshot=JSON.stringify(t.business||t.action),thread=threadId
+ sayDS(info[0]+(info[1]?' Should I confirm or edit?':''),()=>{
+  if(!info[1]||!voiceMode.on||t!==turns.at(-1)||thread!==threadId)return
+  const ticket={t,snapshot,thread,until:performance.now()+7000}
+  voiceMode.ticket=ticket
+  listener?.choices?.(ticket)
+ })
+}
+function spokenChoice(answer,ticket){
+ if(!ticket||ticket!==voiceMode.ticket)return
+ voiceMode.ticket=null
+ const {t,snapshot,thread,until}=ticket
+ if(!voiceMode.on||voiceMode.playing||performance.now()>until||locked||document.hidden||page!=='Chat'||chatBusy||thread!==threadId||t!==turns.at(-1)||snapshot!==JSON.stringify(t.business||t.action)||!cardInfo(t)?.[1])return
+ const command=({yes:'Confirm',confirm:'Confirm',cancel:'Cancel',edit:'Edit'})[answer.trim().toLowerCase()]
+ const card=$('#history article:last-child .actionCard')
+ if(!command||!card||card.querySelector('input,textarea,select')||$('#chatInput').value.trim())return
+ const btn=[...card.querySelectorAll('button')].find(b=>b.textContent===command)
+ if(btn&&!btn.disabled)btn.click()
+}
+function chime(ctx){
+ const osc=ctx.createOscillator(),gain=ctx.createGain(),now=ctx.currentTime
+ osc.frequency.value=740;gain.gain.setValueAtTime(0,now)
+ gain.gain.linearRampToValueAtTime(.035,now+.012);gain.gain.linearRampToValueAtTime(0,now+.12)
+ osc.connect(gain);gain.connect(ctx.destination);osc.start();osc.stop(now+.13)
+}
+function toggleMode(){
+ if(!voiceMode.on){
+  if(chatBusy||$('#chatInput')?.value.trim())return alert('Finish or clear your draft first.')
+  if(!googleOK)return alert('Sign in to DS first.')
+  if(!confirm('Enable local Hey DS detection while Chat is visible? The first download is about 40 MB. After the chime, speech goes to Groq and your question to the selected provider. Browser fallback may use online recognition. With auto-speak enabled, nearby speech saying Yes or Confirm after a card can authorize real actions.'))return
+  voiceMode.on=true;go('Chat');startHandsFree(true)
+ }else{disableMode();render()}
+}
+function disableMode(){
+ voiceMode.on=false;stopSpeaking();listener?.abort();updateModeButton()
+}
+function nativeRepeat(draft=false){
+ const R=window.SpeechRecognition||window.webkitSpeechRecognition,bar=$('#clipBar')
+ if(!R){bar.textContent='Browser fallback unavailable. Type your question.';return}
+ const rec=new R()
+ rec.lang='en-IN';rec.continuous=false;rec.interimResults=false
+ const mic=listener={clip:true,abort(){if(listener===mic)listener=null;clearTimeout(timer);rec.abort()}}
+ const timer=setTimeout(()=>{if(listener===mic){mic.abort();bar.textContent='Browser fallback timed out.'}},12000)
+ bar.textContent='Browser fallback · Please repeat once. Your browser may use an online service.'
+ rec.onresult=e=>{
+  if(listener!==mic||!e.results[0]?.isFinal||locked||document.hidden||!bar.isConnected)return
+  const text=e.results[0][0].transcript.trim()
+  mic.abort();voiceMode.source='Browser fallback';bar.textContent='Browser fallback'
+  const field=$('#chatInput')
+  field.value=[field.value,text].filter(Boolean).join(' ')
+  if(draft)reviewDictation(field)
+  else askBrain(true,true)
+ }
+ rec.onerror=rec.onend=()=>{if(listener===mic){mic.abort();bar.textContent='Browser fallback unavailable. Type your question.'}}
+ try{rec.start()}catch{rec.onerror()}
+}
+function voiceReply(){
+ const t=turns.at(-1)
+ if(t?.role!=='assistant'||t===voiceMode.last||chatBusy)return
+ voiceMode.last=t
+ if(t.business||t.action)readCard(t)
+ else if(autoRead)sayDS(spokenSummary(t.content))
+}
+
+if(cloudMode){
+ autoRead=localStorage.dsRead==='yes'
+ window.speechSynthesis?.addEventListener?.('voiceschanged',fillVoices)
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)disableMode()})
+ window.addEventListener('pagehide',disableMode)
+ document.addEventListener('click',e=>{if(e.target.closest?.('.actionCard button'))stopSpeaking()},true)
+ setInterval(()=>{
+  if(!voiceMode.on)return
+  if(locked||document.hidden||page!=='Chat'||!googleOK){disableMode();return}
+  if(!listener&&!chatBusy&&googleOK&&!$('#chatInput')?.value&&$('#clipBar'))startHandsFree(true)
+ },300)
+}

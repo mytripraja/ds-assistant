@@ -23,7 +23,7 @@ export default {
   if((session||service||meta||social)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
   if(session&&request.method==='DELETE')return Response.json({ok:true},{headers:{'Set-Cookie':cookie('',0),'Cache-Control':'no-store'}})
   const headers=new Headers({Origin:backend})
-  for(const name of ['X-DS','X-DS-Language','Authorization','Content-Type']){
+  for(const name of ['X-DS','X-DS-Language','X-DS-Vocabulary','Authorization','Content-Type']){
    if(request.headers.has(name))headers.set(name,request.headers.get(name))
   }
   if(pathname==='/api/speech')headers.set('X-DS-Language','en')

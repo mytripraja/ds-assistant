@@ -70,3 +70,8 @@ for(const provider of ['Groq','Gemini']){
  },true)
  assert.deepEqual((await new Response(stream).text()).trim().split('\n').map(x=>JSON.parse(x)),[{text:'DS '},{text:'ready'},{done:true}])
 }
+const voiceReq=new Request('https://test.local/api/speech',{method:'POST',headers:{'Content-Type':'audio/webm','X-DS-Vocabulary':encodeURIComponent('DS, MyTripRaja, Panchayat, Testword')},body:new Uint8Array(1500)})
+await assert.rejects(transcribe(voiceReq,{GROQ_API_KEY:'test'},async(url,{body})=>{
+ assert.match(body.get('prompt'),/MyTripRaja, Panchayat, Testword/)
+ return new Response(null,{status:429})
+}),e=>e.status===429)

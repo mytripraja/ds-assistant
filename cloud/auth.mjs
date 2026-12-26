@@ -86,9 +86,11 @@ export async function transcribe(req,env,send=fetch){
  body.set('response_format','verbose_json')
  body.set('temperature','0')
  body.set('language','en')
- body.set('prompt','Hey DS, DS Assistant, Deepu Siva, Panchayat office, GoDaddy, domain renewal, vehicle insurance, GST, UPI, Calendar, Meta Ads, WhatsApp, Instagram, Postiz.')
+ let terms=''
+ try{terms=decodeURIComponent((req.headers.get('X-DS-Vocabulary')||'').slice(0,4000)).replace(/[\r\n]/g,' ').slice(0,360)}catch{}
+ body.set('prompt',terms?'Hey DS, DS Assistant. '+terms:'Hey DS, DS Assistant, Deepu Siva, Panchayat office, GoDaddy, domain renewal, vehicle insurance, GST, UPI, Calendar, Meta Ads, WhatsApp, Instagram, Postiz.')
  const response=await send('https://api.groq.com/openai/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body,redirect:'manual'})
- if(!response.ok)throw new ChatError(502,response.status===429?'Groq speech limit reached. Try offline dictation.':(response.status===401||response.status===403)?'Check the Groq key and speech permissions.':'Groq speech failed ('+response.status+'). Try a new recording.')
+ if(!response.ok)throw new ChatError(response.status===429?429:502,response.status===429?'Groq speech limit reached. Try offline dictation.':(response.status===401||response.status===403)?'Check the Groq key and speech permissions.':'Groq speech failed ('+response.status+'). Try a new recording.')
  const v=await response.json()
  if(!v.text?.trim()||v.segments?.length&&v.segments.every(s=>s.no_speech_prob>0.8))throw new ChatError(422,'No clear speech detected. Move closer to the microphone.')
  return v.text.trim()

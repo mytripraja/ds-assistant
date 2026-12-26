@@ -212,7 +212,7 @@ function businessPanel(p){
  if(p==='Leads')h=button('Refresh WhatsApp','loadLeads()')+leadRows().map((x,i)=>'<article class=card><b>'+esc((x.test?'Test / Sandbox · ':'')+x.name+' · +'+x.from)+'</b><small>'+esc(new Date(x.at).toLocaleString())+'</small><p>'+esc(x.text)+'</p>'+button('Draft reply','leadDraft('+i+')')+button('Follow up','followUp('+i+')')+'</article>').join('')
  else if(p==='Mail')h=button('Summarize unread',"readInbox($('#bizStatus'))")+button('Disconnect Gmail',"unread=[];grants.delete('Gmail');grants.delete('GmailSend');render()")+unread.map((x,i)=>'<article class=card><b>'+esc(x.subject)+'</b><small>'+esc(x.from)+'</small><p>'+esc(x.summary)+'</p>'+button('Draft reply','mailDraft('+i+')')+button('Create task','followUp('+i+',true)')+'</article>').join('')
  else if(p==='Documents')h='<div class=card><label>Module<select id=docModule>'+docKinds.map(k=>'<option>'+k+'</option>').join('')+'</select></label><input id=docName placeholder="Document title"><input id=docURL placeholder="https://…"><textarea id=docNotes placeholder="Private notes"></textarea>'+button('Save reference','saveDocument()')+'</div>'+docRows(p)
- else if(p==='Settings')h='<h2>Meta Ads · Connection & permission checker</h2><p>Read only · Last 7 days · up to 5 accounts and 50 campaigns each</p>'+button('Check permissions and campaigns','adsCheck(this)')+open('Connections')
+ else if(p==='Settings')h=voiceSettings()+'<h2>Meta Ads · Connection & permission checker</h2><p>Read only · Last 7 days · up to 5 accounts and 50 campaigns each</p>'+button('Check permissions and campaigns','adsCheck(this)')+open('Connections')
  else if(p==='Reports')h=reportDesk()
  else return ''
  return '<section class=business><p role=status id=bizStatus></p>'+h+'</section>'

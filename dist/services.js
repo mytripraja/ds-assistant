@@ -137,8 +137,8 @@ function simpleChat(){
  const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk>'+threadMenu()+'<div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
- '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
- '<div class=chatOptions><small>Hey DS answers one English question. Record voice creates a draft.</small><details><summary>Voice and account</summary>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve transcription by Groq.</p><input type=hidden id=speechLang value=en><small>Voice language · English</small>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="autoRead=this.checked" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details></div></section>'
+ '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=3 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+(typeof voiceMode!=='undefined'?button('Stop speaking','stopSpeaking()')+'<small>'+esc(voiceMode.source)+'</small>':'')+button('Record voice','captureClip()')+button('Send','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
+ '<div class=chatOptions><small>Hey DS takes one question. Hands-free waits for the next wake word. Record voice creates a draft.</small><details><summary>Voice and account</summary>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve Groq transcription. Browser fallback may use online recognition.</p><input type=hidden id=speechLang value=en><small>Voice language · English</small>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="setRead(this.checked)" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details></div></section>'
 }
 function fillQuestion(s){
  const field=$('#chatInput')
@@ -176,25 +176,29 @@ async function metaLogin(connect){
 }
 
 // Only explicit draft commands can leave voice Q&A. Writes require a click.
-async function startHandsFree(){
+async function startHandsFree(repeat=false){
+ if(!repeat&&typeof voiceMode!=='undefined'){
+  stopSpeaking()
+  if(listener?.tapNow)return listener.tapNow()
+ }
  if(locked||document.hidden||page!=='Chat'||chatBusy)return
  const bar=$('#clipBar'),field=$('#chatInput'),lang='en',ai=provider
  if(!googleOK){bar.textContent='Sign in under Voice and account first.';return}
  if(field.value.trim()){bar.textContent='Send or clear your draft first.';return}
  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>window.MediaRecorder?.isTypeSupported(m))
- if(!mime||!window.AudioContext||!navigator.mediaDevices?.getUserMedia){bar.textContent='Try Chrome or Edge with microphone access.';return}
- if(!confirm('Listen for one English question? The microphone stops automatically. Wake detection runs on this device (about 40 MB on first use). After wake detection, audio including up to 2 seconds before detection goes to Groq for transcription and the question goes to '+ai+' automatically. Nearby voices can trigger it. With Read replies aloud enabled, short answers play using your browser’s voice service. Stop anytime.'))return
- stopAudio()
+ if(!mime||!window.AudioContext||!navigator.mediaDevices?.getUserMedia){if(repeat){voiceMode.on=false;updateModeButton()}bar.textContent='Try Chrome or Edge with microphone access.';return}
+ if(!repeat&&!confirm('If Groq is unavailable, browser fallback may use online speech recognition. Listen for one English question? The microphone stops automatically. Wake detection runs on this device (about 40 MB on first use). After wake detection, audio including up to 2 seconds before detection goes to Groq for transcription and the question goes to '+ai+' automatically. Nearby voices can trigger it. With Read replies aloud enabled, short answers play using your browser’s voice service. Stop anytime.'))return
+ if(!repeat)stopAudio()
  let wakeModel,delayed,ctx,stream,node,rec,decoder,source,timer,tick,phase='loading',noise=.003,utterance
  const cancel=new AbortController()
  const active=()=>listener===mic&&!locked&&!document.hidden&&page==='Chat'&&bar.isConnected
- const mic=listener={clip:true,abort(){
+ const mic=listener={clip:true,get idleWake(){return repeat&&phase==='ready'&&!voiceMode.playing&&!voiceMode.ticket},abort(){
   if(listener!==mic)return
   listener=null;phase='off';cancel.abort();clearTimeout(timer);clearInterval(tick)
   if(rec?.state==='recording')rec.stop()
   stream?.getTracks().forEach(t=>t.stop())
   delayed?.stream.getTracks().forEach(t=>t.stop());node?.disconnect();source?.disconnect();decoder?.remove();ctx?.close()
-  window.speechSynthesis?.cancel()
+  if(!repeat)window.speechSynthesis?.cancel()
   field.disabled=false;bar.textContent='Hey DS stopped.'
  }}
  function end(message){if(listener===mic){mic.abort();delete bar.dataset.phase;bar.textContent=message}}
@@ -205,7 +209,7 @@ async function startHandsFree(){
  }
  bar.style.color='inherit';bar.style.margin='10px 0';bar.replaceChildren(status,meter)
  const tap=control('Speak now',wake)
- control('Stop listening',()=>mic.abort())
+ control('Stop listening',()=>repeat?toggleMode():mic.abort())
  field.disabled=true
  function set(next,text){phase=next;bar.dataset.phase=next;status.textContent=text+' ';tap.disabled=next!=='ready'}
  function arm(){
@@ -219,8 +223,26 @@ async function startHandsFree(){
   }
   decoder.on('partialresult',e=>trigger(e.result?.partial))
   decoder.on('result',e=>trigger(e.result?.text))
+  mic.tapNow=()=>wake(false)
+  if(repeat){
+   mic.choices=ticket=>{
+    if(!active()||phase!=='ready'||ticket!==voiceMode.ticket||performance.now()>ticket.until)return
+    decoder.remove()
+    const quick=decoder=new wakeModel.KaldiRecognizer(ctx.sampleRate)
+    quick.on('result',e=>{
+     if(!active()||decoder!==quick)return
+     const words=e.result?.text?.trim()
+     if(!words)return
+     spokenChoice(words,ticket)
+     if(active())arm()
+    })
+    set('ready','Say Confirm, Yes, Edit or Cancel…')
+    setTimeout(()=>{if(active()&&decoder===quick){voiceMode.ticket=null;arm()}},Math.max(0,ticket.until-performance.now()))
+   }
+  }
   stream.getAudioTracks()[0].enabled=true
-  set('ready','Say “Hey DS, how are you?” in one go.')
+  set('ready','Listening for Hey DS… '+(repeat?'Wait for the chime.':'Say “Hey DS, how are you?” in one go.'))
+  if(repeat&&voiceMode.ticket&&voiceMode.ticket.until>performance.now())queueMicrotask(()=>mic.choices(voiceMode.ticket))
  }
  function add(role,content){
   turns.push({role,content,...(role==='assistant'?{source:ai}:{})})
@@ -236,6 +258,7 @@ async function startHandsFree(){
    try{return await readReply(r,text=>{if(active())showPartial(text)})}
    finally{$('#history [data-partial]')?.remove()}
   }
+  if(path==='speech'&&[429,502,503,504].includes(r.status))throw Object.assign(Error('Transcription unavailable'),{fallback:true})
   const data=await r.json()
   if(!r.ok)throw Error(data.error||'Voice request failed.')
   return data
@@ -245,11 +268,12 @@ async function startHandsFree(){
   timer=setTimeout(()=>end('Voice request timed out. Please try again.'),45000)
   set('thinking','Microphone off · Transcribing…')
   try{
-   const raw=(await request('speech',blob,{'X-DS-Language':lang})).text?.trim()||''
+   const raw=(await request('speech',blob,{'X-DS-Language':lang,...(typeof speechHeaders==='function'?speechHeaders():{})})).text?.trim()||''
    const text=cleanVoiceGreeting(raw).replace(/^(?:hey|hi|okay|ok)[, ]+(?:d[. ]*s|dee (?:ess|es))\b[,.!? ]*/i,'').trim()
    if(!active())return
    if(!text||/^eds[, .]+[a-z]+[.!?]?$/i.test(text)||/^[a-z]\s+\d+\s+[a-z]\s+\w+[.?!]?$/i.test(text)){
     const retry='I didn’t catch that. Please repeat your question.'
+    if(typeof sayDS==='function'){end(retry);if(autoRead)sayDS(retry);return}
     if(autoRead&&window.speechSynthesis){
      set('reply',retry)
      const prompt=new SpeechSynthesisUtterance(retry);prompt.lang='en-IN'
@@ -257,6 +281,12 @@ async function startHandsFree(){
      speechSynthesis.speak(prompt)
     }else end(retry+' ')
     return
+   }
+   if(typeof voiceMode!=='undefined'){
+    voiceMode.source='Groq'
+    end('Groq · Thinking…')
+    field.value=text
+    return askBrain(true,true)
    }
    if((typeof businessCommand==='function'&&/\b(post|publish|share|daily business report|weekly business report)\b/i.test(text))||explicitDraft(text)){
     end('Review the details below.')
@@ -278,12 +308,13 @@ async function startHandsFree(){
    utterance.onend=()=>end('Microphone off. Tap Hey DS for another question.')
    utterance.onerror=()=>end('Playback unavailable. ')
    speechSynthesis.speak(utterance)
-  }catch(e){if(active()){if(/No clear speech|No audio detected/.test(e.message))end('Please repeat. ');else end(e.message)}}
+  }catch(e){if(active()){if((e.fallback||e instanceof TypeError)&&typeof nativeRepeat==='function'){end('Browser fallback');return nativeRepeat()}if(/No clear speech|No audio detected/.test(e.message))end('Please repeat. ');else end(e.message)}}
  }
  function wake(automatic=false){
   if(!active()||phase!=='ready')return
   clearTimeout(timer)
-  const buffered=automatic===true
+  const buffered=automatic===true&&!repeat
+  if(typeof stopSpeaking==='function'){stopSpeaking();chime(ctx)}
   decoder.remove();decoder=null
    try{
     set('record',(mic.voice!=null?'Silero · ':'')+'Listening… Pause when finished.')
@@ -320,9 +351,9 @@ async function startHandsFree(){
      if(levels.length>16)levels.shift()
      peak=Math.max(level,peak*.97)
      const floor=levels.length>=10?[...levels].sort((a,b)=>a-b)[2]:noise
-     const threshold=Math.max(.006,Math.min(.025,floor*1.7),peak*.12)
+     const threshold=Math.max(.006,floor*1.75,peak*.12)
      const fresh=mic.voice!=null&&now-mic.updated<400
-     if(fresh ? mic.voice>=.4 : level>threshold){heard++;last=now}
+     if(fresh ? mic.voice>=.4&&level>=Math.max(.001,noise*.75) : level>threshold){heard++;last=now}
      if((buffered||heard>=3)&&now-last>=1300)finish(true)
      else if(now-start>=30000||(!buffered&&heard<3&&now-start>=4500))finish()
     },50)
@@ -330,7 +361,7 @@ async function startHandsFree(){
 
  }
  try{
-  set('loading','Preparing Hey DS…')
+  set('loading','Loading local wake model… About 40 MB on first use.')
   ctx=new AudioContext({sampleRate:16000});await ctx.resume()
   if(!active())return
   if(!window.Vosk)await new Promise((resolve,reject)=>{
@@ -345,6 +376,7 @@ async function startHandsFree(){
    bar.dataset.detector=probability===null?'volume':'silero'
   }).catch(()=>null)
   const model=await englishModel()
+  if(ctx.state==='suspended')await ctx.resume()
   if(!active())return
   detector.then(feed=>{mic.feed=feed})
   set('loading','Allow microphone access…')
@@ -361,7 +393,7 @@ async function startHandsFree(){
    if(phase==='ready'||phase==='record')mic.feed?.(data)
    mic.rms=Math.sqrt(sum/data.length);meter.value=Math.min(1,mic.rms*15)
    if(phase==='ready'){
-    if(mic.rms<noise*2)noise=.96*noise+.04*mic.rms
+    if((mic.voice||0)<.25)noise=.92*noise+.08*mic.rms
     decoder?.acceptWaveform(e.inputBuffer)
    }
   }
@@ -370,9 +402,9 @@ async function startHandsFree(){
   const delay=ctx.createDelay(3);delay.delayTime.value=2
   delayed=ctx.createMediaStreamDestination()
   source.connect(delay);delay.connect(delayed)
-  timer=setTimeout(()=>end('No wake phrase detected. Tap Hey DS and try Speak now.'),15000)
+  if(!repeat)timer=setTimeout(()=>end('No wake phrase detected. Tap Hey DS and try Speak now.'),15000)
   arm()
- }catch(e){end(e.name==='NotAllowedError'?'Allow microphone access in site settings.':e.message)}
+ }catch(e){if(repeat){voiceMode.on=false;updateModeButton()}end(e.name==='NotAllowedError'?'Allow microphone access in site settings.':e.message)}
 }
 
 // Silero v5 expects 32 ms at 16 kHz plus 4 ms of preceding audio.
@@ -585,7 +617,7 @@ async function writeTask(a){
  if(!canCloud())return 'local'
  const deadline=Date.now()+15000
  while(syncBusy&&!locked&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100))
- if(!await syncNow()||locked)throw Error('Sync or reminder verification failed. Check Routines.')
+ if(!await syncNow()||locked)throw Error(syncDetail||'Sync still pending. Finish any active recording or edit, then retry in Devices.')
  const {etag,payload}=await api('vault')
  if(!etag||!payload||locked)throw Error('Missing receipt.')
  const snapshot=await decryptCloud(await sealKey(syncRoot,un64(payload.salt)),payload)
@@ -677,6 +709,7 @@ async function pushSchedule(tag){
   pushNotice(result.devices?'Schedule verified · '+result.devices+' device(s)'+(result.lastFailure?' · Last delivery issue '+new Date(result.lastFailure).toLocaleString():''):'No active push devices')
  }catch(e){
   pushNotice('Schedule not verified. '+e.message)
+  diagnostic('Schedule notifications',e)
   statusText('Reminder sync failed')
   return false
  }

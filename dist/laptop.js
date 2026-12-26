@@ -399,13 +399,14 @@ async function captureClip(testOnly=false){
     audio.pause()
     bar.textContent='Transcribing…'
     try{
-     const response=await fetch('/api/speech',{method:'POST',headers:{'X-DS':'1','X-DS-Language':lang,...(sessionStorage.dsToken?{Authorization:'Bearer '+sessionStorage.dsToken}:{})},body:clip,signal:controller.signal,cache:'no-store',redirect:'error'})
+     const response=await fetch('/api/speech',{method:'POST',headers:{'X-DS':'1','X-DS-Language':lang,...(typeof speechHeaders==='function'?speechHeaders():{}),...(sessionStorage.dsToken?{Authorization:'Bearer '+sessionStorage.dsToken}:{})},body:clip,signal:controller.signal,cache:'no-store',redirect:'error'})
      const result=await response.json()
      if(!valid())return
+     if([429,502,503,504].includes(response.status)&&typeof nativeRepeat==='function'){mic.abort();return nativeRepeat(true)}
      if(!response.ok||!result.text)throw Error(result.error||'Try recording again.')
      field.value=[field.value.trim(),cleanVoiceGreeting(result.text)].filter(Boolean).join(' ')
-     mic.abort();bar.textContent='Transcript ready. Audio cleared.';reviewDictation(field)
-    }catch(e){if(valid()){mic.abort();bar.textContent=e.message}}
+     mic.abort();if(typeof voiceMode!=='undefined')voiceMode.source='Groq';bar.textContent='Groq · Transcript ready. Audio cleared.';reviewDictation(field)
+    }catch(e){if(valid()){mic.abort();if(e instanceof TypeError&&typeof nativeRepeat==='function')return nativeRepeat(true);bar.textContent=e.message}}
    })
    control('Discard',()=>mic.abort())
   }
@@ -427,7 +428,7 @@ async function captureClip(testOnly=false){
     if(levels.length>16)levels.shift()
     peak=Math.max(level,peak*.97)
     const floor=levels.length>=10?[...levels].sort((a,b)=>a-b)[2]:.004
-    if(level>Math.max(.006,Math.min(.025,floor*1.7),peak*.12)){heard++;last=performance.now()}
+    if(level>Math.max(.006,floor*1.75,peak*.12)){heard++;last=performance.now()}
     if(heard>=3&&performance.now()-last>=1300)finish()
    },50)
   }

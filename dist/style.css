@@ -275,3 +275,7 @@ body:not(.light) .serviceSearch{color:white}
 .business input:not([type=checkbox]),.business textarea,.business select{display:block;max-width:100%;width:100%;margin:8px 0}
 .business button{margin:5px 6px 5px 0}
 .business.actionCard{display:block;max-width:38rem;padding:16px;border:1px solid #8982ce80;border-radius:18px}
+[data-mode]{font-size:.86rem;padding:9px 14px;line-height:1.25}
+[data-mode][aria-pressed=true]{background:#96efda;color:#121631}
+#clipBar[data-phase=ready],#clipBar[data-phase=record]{border-inline-start:3px solid #50bcaa;padding-inline-start:10px}
+@media(max-width:650px){.topline:has([data-mode]){flex-wrap:wrap;gap:5px}.topline:has([data-mode])>small{display:none}.composeBar:has(+ #clipBar){flex-wrap:wrap}}
