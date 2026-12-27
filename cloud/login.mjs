@@ -1,5 +1,5 @@
 import {initializeApp} from 'firebase/app'
-import {initializeAuth,inMemoryPersistence,browserPopupRedirectResolver,GoogleAuthProvider,signInWithPopup} from 'firebase/auth'
+import {initializeAuth,inMemoryPersistence,browserLocalPersistence,setPersistence,signOut,browserPopupRedirectResolver,GoogleAuthProvider,signInWithPopup} from 'firebase/auth'
 const info=document.querySelector('p'),button=document.querySelector('button')
 async function start(){
  const {apiKey,configured}=await (await fetch('/api/config')).json()
@@ -7,7 +7,14 @@ async function start(){
  if(!apiKey){info.textContent='Set FIREBASE_WEB_KEY and OWNER_EMAIL on the Cloudflare Worker first.';return}
  const projectId='ds-assistant-e0cda'
  const app=initializeApp({apiKey,projectId,authDomain:projectId+'.firebaseapp.com'})
- const auth=initializeAuth(app,{persistence:inMemoryPersistence,popupRedirectResolver:browserPopupRedirectResolver})
+ const trust=document.querySelector('#trust')
+ trust.disabled=location.hostname!=='assistant.deepusiva.com'
+ trust.checked=!trust.disabled&&!!localStorage.dsTrustedOwner
+ const auth=initializeAuth(app,{persistence:trust.checked?browserLocalPersistence:inMemoryPersistence,popupRedirectResolver:browserPopupRedirectResolver})
+ await auth.authStateReady()
+ if(auth.currentUser&&auth.currentUser.uid===localStorage.dsTrustedOwner){
+  info.textContent='This device remembers your DS sign-in. Continue with Google to replace it.'
+ }
  button.disabled=false
  button.onclick=async()=>{
   try{
@@ -21,6 +28,8 @@ async function start(){
    const pages=location.hostname==='assistant.deepusiva.com'
    const check=await fetch(pages?'/api/session':'/api/status',{method:pages?'POST':'GET',cache:'no-store',headers:{'X-DS':'1',Authorization:'Bearer '+token}})
    if(!check.ok){
+    await signOut(auth)
+    localStorage.removeItem('dsTrustedOwner')
     const {code}=await check.json().catch(()=>({}))
     const messages={
      wrong_account:'Google verified '+user.email+' but it does not match OWNER_EMAIL. Choose another account or check the ds-assistant Worker setting.',
@@ -35,6 +44,13 @@ async function start(){
     return
    }
    if(pages){
+    if(trust.checked){
+     await setPersistence(auth,browserLocalPersistence)
+     localStorage.dsTrustedOwner=user.uid
+    }else{
+     await signOut(auth)
+     localStorage.removeItem('dsTrustedOwner')
+    }
     sessionStorage.removeItem('dsToken')
     const verified=await fetch('/api/status',{cache:'no-store',headers:{'X-DS':'1'}})
     if(!verified.ok){info.textContent='The session could not be saved. Allow site cookies for assistant.deepusiva.com and retry.';return}

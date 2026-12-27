@@ -3,6 +3,15 @@ const privateURL='https://daybook-desk-4821.silkypaste1024.chatgpt.site'
 const edgeHost=['https://ds-assistant.mytripraja.workers.dev','https://assistant.deepusiva.com'].includes(globalThis.location?.origin)
 let provider=edgeHost?'Gemini':'OpenAI'
 if(cloudMode&&localStorage.dsProvider==='Groq')provider='Groq'
+let providerSetup=null
+function setupSummary(){
+ if(!googleOK)return googleState
+ const missing=Object.entries(providerSetup||{}).filter(([,ready])=>!ready).map(([name])=>name)
+ return (missing.length?'Server setup missing for '+missing.join(', ')+'. ':'')+'Use Connect or Check access below to verify each account. Google service permissions are separate on each device.'
+}
+function vaultReceipt(){
+ return canCloud()&&lastTag?'Last cloud version '+lastTag.slice(0,10)+' · Compare this code after both devices show Synced.':''
+}
 let googleState='Checking Google sign-in…',googleOK=false,googleTimer
 function accountView(){
  return '<b>'+esc(googleState)+'</b> '+(googleOK?button('Sign out','endSession()'):'<a href="/login.html">Sign in with Google</a>')
@@ -12,6 +21,7 @@ function loginButtons(){
 }
 function showGoogle(label,ok){
  googleState=label;googleOK=ok
+ for(const el of document.querySelectorAll('[data-setup]'))el.textContent=setupSummary()
  for(const el of document.querySelectorAll('[data-google]'))el.innerHTML=accountView()
 }
 async function checkGoogle(){
@@ -20,6 +30,7 @@ async function checkGoogle(){
  try{
   const status=await api('status')
   if(locked)return
+  providerSetup=status.setup
   showGoogle('Signed in with Google'+(status.email?' · '+status.email:''),true)
   googleTimer=setTimeout(checkGoogle,Math.max(10000,((status.expires||Date.now()/1000+300)*1000-Date.now()+1000)))
  }catch(e){
@@ -27,10 +38,21 @@ async function checkGoogle(){
   if(!locked)showGoogle(e.status===401?'Google signed out · Sign in to use cloud features':'Could not verify Google sign-in',false)
  }
 }
+let renewing=null
+async function renewOwner(){
+ if(location.hostname!=='assistant.deepusiva.com'||!localStorage.dsTrustedOwner)return false
+ if(!renewing)renewing=import('/owner.js').then(m=>m.restore()).catch(()=>false).finally(()=>{renewing=null})
+ return renewing
+}
 async function endSession(){
  if(location.hostname==='assistant.deepusiva.com'){
-  try{await api('session','DELETE')}catch{return alert('Unable to sign out. Reconnect and try again.')}
+  try{
+   if(renewing)await renewing
+   if(localStorage.dsTrustedOwner)await (await import('/owner.js')).forget()
+   await api('session','DELETE')
+  }catch{return alert('Unable to sign out. Reconnect and try again.')}
  }
+ if(typeof rememberPreviews==='function')rememberPreviews(false)
  sessionStorage.removeItem('dsToken');lock()
 }
 function pickAI(name){provider=name;if(cloudMode)localStorage.dsProvider=name;switchAI(true)}
@@ -122,7 +144,7 @@ function diagnostic(step,e){
 function showDetail(){
  for(const node of document.querySelectorAll?.('[data-detail]')||[])node.textContent=syncDetail||(!canCloud()?'Device only. Sign in and enable encrypted sync on each device.':'Use the same Google account and vault passphrase on each device.')
 }
-async function api(path,method='GET',body){
+async function api(path,method='GET',body,retried=false){
  const endpoint=method+' /api/'+path
  let r
  try{r=await fetch('/api/'+path,{...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&['status','chat','vault','push'].includes(path)?{signal:AbortSignal.timeout(path==='chat'?45000:10000)}:{}),method,headers:{...(edgeHost&&sessionStorage.dsToken?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})}
@@ -130,6 +152,8 @@ async function api(path,method='GET',body){
   throw Object.assign(Error(endpoint+' · no HTTP response · '+(e.name==='TimeoutError'?'Request timed out':globalThis.navigator?.onLine===false?'Offline':'Network request failed ('+e.name+')')),{endpoint})
  }
  if(edgeHost&&r.status===401){
+  // Replay only reads rejected before access. Never replay a send or a write.
+  if(method==='GET'&&!retried&&await renewOwner())return api(path,method,body,true)
   sessionStorage.removeItem('dsToken')
   if(!locked)showGoogle('Google sign-in required',false)
  }
@@ -147,6 +171,7 @@ async function api(path,method='GET',body){
 }
 function statusText(s){
  cloudStatus=s
+ for(const el of document.querySelectorAll?.('[data-receipt]')||[])el.textContent=vaultReceipt()
  for(const el of document.querySelectorAll?.('[data-sync]')||[])el.textContent=s
 }
 function planSync(wait=1800){
@@ -199,6 +224,7 @@ async function syncNow(){
     if(!tag)throw Error('Missing receipt from PUT /api/vault · HTTP 200')
    }
    if(!valid()||before!==JSON.stringify(wireRecords()))return
+   const verifiedClocks=JSON.stringify(combined.clocks)
    if(changed){
     const temp=data.filter(x=>x.expires||x.audio||x.kind==='Note')
     if(cloudMode&&page==='Chat'&&listener?.idleWake&&!chatBusy&&!document.activeElement?.matches?.('input,textarea,select'))listener.abort()
@@ -210,13 +236,16 @@ async function syncNow(){
     receiveMessages(combined.records)
     data=[...combined.records.filter(x=>x.kind!=='ChatMessage'),...temp];clocks=combined.clocks;previous=snapshotMap(wireRecords())
     persist();syncMeals()
+    if(typeof queue!=='undefined'&&!await queue)throw Error('Vault changes could not be saved here. Check browser storage and close duplicate tabs.')
+    if(!valid())return
     if(cloudMode&&page==='Chat'&&!chatBusy&&!listener&&!$('#chatInput')?.value&&!document.activeElement?.matches?.('input,textarea,select'))render()
     // Update incoming tasks without destroying a draft in the editor.
     if(page==='Tasks'&&$('#taskRows'))$('#taskRows').innerHTML=taskRows()
-    if(!document.activeElement?.matches?.('input,textarea,select')&&['Today','Transfer'].includes(page))render()
+    if(!document.activeElement?.matches?.('input,textarea,select')&&['Today','Transfer','Planner','Notes','Routines','Domains','Vehicle','Solar','Rent','Billing'].includes(page)&&!document.querySelector?.('[data-dirty]'))render()
    }
-   savedClocks=JSON.stringify(clocks);lastTag=tag
+   savedClocks=verifiedClocks;lastTag=tag
   }
+  if(savedClocks!==JSON.stringify(clocks)){statusText('Changes pending…');return}
   step='Schedule notifications'
   if(typeof pushSchedule==='function'&&await pushSchedule(lastTag)===false)return
   syncDetail='';showDetail()
@@ -225,11 +254,11 @@ async function syncNow(){
  }catch(e){
   if(valid())diagnostic(step,e)
   if(valid())statusText(e.name==='OperationError'?'Passphrases differ · sync paused':e.status===409?'Retrying changes…':e.status===401?'Sign in again':e.status?'Sync error · '+e.message:'Sync incomplete · open Devices')
- }finally{syncBusy=false;if(valid())planSync(savedClocks===JSON.stringify(clocks)?45000:12000)}
+ }finally{syncBusy=false;if(valid())planSync(syncDetail?15000:savedClocks===JSON.stringify(clocks)?30000:1800)}
 }
 function cloudPanel(){
- return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+loginButtons()+'<p role=status data-detail>'+esc(syncDetail||(canCloud()?'Sync is enabled.':'Device only. Enable encrypted sync here and on your other devices.'))+'</p>'+(hosted?
- '<p>Google sign-in and encrypted sync are separate. Use this site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Chat threads sync with records. Temporary notes and voice recordings stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?button('Sync now','syncNow()'):'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
+ return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+loginButtons()+'<p data-receipt>'+esc(vaultReceipt())+'</p><p role=status data-detail>'+esc(syncDetail||(canCloud()?'Sync is enabled.':'Device only. Enable encrypted sync here and on your other devices.'))+'</p>'+(hosted?
+ '<p>Enable encrypted sync on the device with your records first. Wait for Synced before setting up another device. Use this site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Chat threads sync with records. Temporary notes and voice recordings stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?button('Sync now','syncNow()'):'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
  '<p>This installation works locally. For automatic sync use the same private site in both browsers. Move your existing records with encrypted transfer below.</p><a target="_blank" rel="noopener noreferrer" href="'+privateURL+'">Open private site ↗</a>')+'</section>'
 }
 function cloudSwitch(){
@@ -288,6 +317,10 @@ async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false)
  }finally{chatBusy=false;updateChat()}
 }
 if(hosted){
+ globalThis.document?.addEventListener?.('input',e=>{if(!locked&&e.target.matches?.('input,textarea,select'))e.target.dataset.dirty='yes'})
+ globalThis.document?.addEventListener?.('visibilitychange',()=>{
+  if(!locked&&!document.hidden){planSync(100);if(edgeHost)checkGoogle()}
+ })
  window.addEventListener('online',()=>planSync(500))
  window.addEventListener('offline',()=>{if(!locked)statusText('Offline / Device-only')})
 }

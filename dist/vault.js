@@ -56,7 +56,11 @@ if(!revision&&restoreVault){
  openSnapshot({records:merged.records.filter(x=>x.kind!=='ChatMessage'),clocks:merged.clocks},base)
  receiveMessages(merged.records)
  localStorage.syncMode='yes';restoreVault=null
-}else openSnapshot(data,base)
+}else{
+ openSnapshot(data,base)
+ if(!revision&&edgeHost&&$('#startSync')?.value==='yes')localStorage.syncMode='yes'
+}
+if(edgeHost)await restorePreviews()
 locked=false;resetIdle();if(cloudMode){page=activeRoute();syncRoute()}save();if(edgeHost)checkGoogle()
 }catch(e){alert(!revision&&restoreVault?diagnostic('Restore cloud vault',e):'Unable to unlock. Check your passphrase.');f.querySelector('button').disabled=false}
 }}

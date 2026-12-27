@@ -19,20 +19,63 @@ const services={
 }
 const webClient="260026788439-tshkjct2lvfi5vad731pq7d3m7vumlu2.apps.googleusercontent.com"
 const grants=new Map()
+// Only opted-in, read-only grants survive a short auto-lock in this tab.
+const previewNames=['Gmail','Calendar','Contacts','Drive','Docs','Sheets','Forms']
+function disconnectPreview(name){
+ grants.delete(name)
+ sessionStorage.removeItem('dsPreview.'+name)
+}
+async function savePreview(name,grant){
+ if(!previewNames.includes(name)||!sessionStorage.dsRememberPreviews)return
+ const iv=crypto.getRandomValues(new Uint8Array(12))
+ const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode('preview:'+name)},key,enc.encode(JSON.stringify(grant)))
+ if(!locked&&grants.get(name)===grant&&sessionStorage.dsRememberPreviews)sessionStorage.setItem('dsPreview.'+name,b64(iv)+'.'+b64(new Uint8Array(encrypted)))
+}
+function installPreview(name,grant){
+ grants.set(name,grant)
+ setTimeout(()=>{
+  if(grants.get(name)===grant){disconnectPreview(name);if(!locked&&page==='Connections')render()}
+ },grant.until-Date.now())
+}
+async function restorePreviews(){
+ if(!sessionStorage.dsRememberPreviews)return
+ for(const name of previewNames){
+  const item=sessionStorage.getItem('dsPreview.'+name)
+  if(!item)continue
+  try{
+   const [iv,body]=item.split('.')
+   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv),additionalData:enc.encode('preview:'+name)},key,un64(body))
+   const grant=JSON.parse(new TextDecoder().decode(plain))
+   if(grant.until>Date.now()&&grant.token){installPreview(name,grant);continue}
+  }catch{}
+  disconnectPreview(name)
+ }
+}
+function rememberPreviews(enable){
+ if(enable)sessionStorage.dsRememberPreviews='yes'
+ else{
+  sessionStorage.removeItem('dsRememberPreviews')
+  for(const name of previewNames)sessionStorage.removeItem('dsPreview.'+name)
+ }
+}
 let consentWindow
 function connections(){
- return '<p>Choose a service to see what DS can read. Google access lasts until you lock DS or the grant expires. Nothing here goes to AI automatically.</p>'+loginButtons()+
- '<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'<p id=metaInfo role=status>Connect for up to one hour, then check Facebook, Instagram or MetaAds below.</p></div>'+
+ return '<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
+ '<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'<p id=metaInfo role=status>Check each service after authorization. Meta may require reconnection.</p><label><input id=rememberMeta type=checkbox> Keep Meta connected on this private device for up to 30 days if Meta allows it.</label><p></p></div>'+
  '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Set META_APP_SECRET for business login. Select one Page linked to a professional Instagram account. Ad reports require ads_read.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
   const g=grants.get(name)
   const active=g?.until>Date.now()
   const action=type==='server'?'Check access':type.includes('.')?(active?'Refresh':'Connect'):'Open'
-  return '<article><div class=serviceMark>'+name.slice(0,2)+'</div><div><b>'+name+'</b><small>'+info+'</small>'+(active?'<small>'+esc(g.email)+'</small>':'')+'</div>'+button(action,"useService('"+name+"')")+(active?button('Disconnect',"grants.delete('"+name+"');render()"):'')+'<div role=status id="result'+name+'"></div></article>'
+  return '<article><div class=serviceMark>'+name.slice(0,2)+'</div><div><b>'+name+'</b><small>'+info+'</small>'+(active?'<small>'+esc(g.email)+'</small>':'')+'</div>'+button(action,"useService('"+name+"')")+(active?button('Disconnect',"disconnectPreview('"+name+"');render()"):'')+'<div role=status id="result'+name+'"></div></article>'
  }).join('')+'</section><p>Disconnect clears this tab’s access. <a href="https://myaccount.google.com/connections" target="_blank" rel="noreferrer">Manage Google permissions</a></p>'
 }
 async function googleRead(token,url){
  const r=await fetch(url,{headers:{Authorization:'Bearer '+token},credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)})
- if(!r.ok)throw Error(r.status===401?'Access expired. Disconnect and reconnect.':'Google denied access. Check API activation and permissions.')
+ if(!r.ok){
+  const detail=(await r.json().catch(()=>null))?.error
+  const code=detail?.errors?.[0]?.reason||detail?.status||''
+  throw Object.assign(Error('Google HTTP '+r.status+' '+code+' · '+(r.status===401?'Access expired. Connect again.':r.status===403?'Check API activation and account permissions.':'Retry the connection.')),{status:r.status})
+ }
  return r.json()
 }
 async function googleRows(name,token){
@@ -73,8 +116,8 @@ function connectGoogle(name,out,onReady){
    const user=await googleRead(token,'https://www.googleapis.com/oauth2/v2/userinfo')
    if(!out.isConnected||locked)return
    const grant={token,email:user.email,until:Date.now()+Math.min(+seconds||300,3600)*1000}
-   grants.set(name,grant)
-   setTimeout(()=>{if(grants.get(name)===grant){grants.delete(name);if(!locked&&page==='Connections')render()}},grant.until-Date.now())
+   installPreview(name,grant)
+   if(!onReady)savePreview(name,grant).catch(()=>rememberPreviews(false))
    if(onReady)return onReady(grant)
    render();useService(name)
   }catch(err){out.textContent=err.message}
@@ -85,7 +128,7 @@ function connectGoogle(name,out,onReady){
    if(out.isConnected&&!locked)out.textContent='Connection window closed. Try Connect again.'
   }
  },1000)
- const timer=setTimeout(clear,180000)
+ const timer=setTimeout(()=>{clear();if(out.isConnected&&!locked)out.textContent='Google authorization timed out. Connect again.'},180000)
  window.addEventListener('message',receive)
 }
 async function useService(name){
@@ -122,7 +165,10 @@ async function useService(name){
    out.append(task)
   }
  }catch(err){
-  out.textContent=err.message
+  if(type!=='server'&&err.status===401&&grants.get(name)===g){
+   disconnectPreview(name);render();$('#result'+name).textContent=err.message;return
+  }
+  out.textContent=(type==='server'&&err.status?'HTTP '+err.status+' · ':'')+err.message
   if(err.status===403&&['Facebook','Instagram','MetaAds'].includes(name)){
    const login=document.createElement('button')
    login.textContent='Connect Meta'
@@ -169,7 +215,7 @@ async function metaLogin(connect){
  const info=document.getElementById('metaInfo')
  info.textContent=connect?'Opening Meta…':'Ending session…'
  try{
-  const result=await api('meta/'+(connect?'start':'disconnect'),'POST',{})
+  const result=await api('meta/'+(connect?'start':'disconnect'),'POST',{remember:!!$('#rememberMeta')?.checked})
   if(connect)location.assign(result.url)
   else {document.querySelectorAll('#serviceGrid [id]').forEach(el=>{if(/^result(Instagram|Facebook|MetaAds)$/.test(el.id))el.textContent=''})
    info.textContent='Meta login session ended.'}

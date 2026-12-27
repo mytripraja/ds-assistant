@@ -21,7 +21,11 @@ export default {
   const session=pathname==='/api/session'
   const cookie=(token,age)=>'__Host-ds='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age
   if((session||service||meta||social)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
-  if(session&&request.method==='DELETE')return Response.json({ok:true},{headers:{'Set-Cookie':cookie('',0),'Cache-Control':'no-store'}})
+  if(session&&request.method==='DELETE'){
+   const clear=new Headers({'Set-Cookie':cookie('',0),'Cache-Control':'no-store'})
+   for(const name of ['state','grant'])clear.append('Set-Cookie','__Host-dsm'+name+'=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+   return Response.json({ok:true},{headers:clear})
+  }
   const headers=new Headers({Origin:backend})
   for(const name of ['X-DS','X-DS-Language','X-DS-Vocabulary','Authorization','Content-Type']){
    if(request.headers.has(name))headers.set(name,request.headers.get(name))
@@ -51,7 +55,8 @@ export default {
   if((session||pathname==='/api/status')&&upstream.ok&&token){
    const claims=JSON.parse(atob(token.split('.')[1].replaceAll('-','+').replaceAll('_','/')))
    const status=await upstream.json()
-   return Response.json({...status,email:claims.email,expires:claims.exp},{headers:{'Cache-Control':'no-store',...(session?{'Set-Cookie':cookie(token,3600)}:{})}})
+   const setup={Notion:!!env?.NOTION_TOKEN,Postiz:!!(env?.POSTIZ_API_URL&&env?.POSTIZ_API_KEY),WhatsApp:!!(env?.WHATSAPP_PHONE_ID&&env?.WHATSAPP_TOKEN),Meta:!!env?.META_APP_SECRET}
+   return Response.json({...status,setup,email:claims.email,expires:claims.exp},{headers:{'Cache-Control':'no-store',...(session?{'Set-Cookie':cookie(token,3600)}:{})}})
   }
   return new Response(upstream.body,{status:upstream.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
  }
@@ -83,6 +88,10 @@ async function servicePreview(name,env){
     r.status===429||[4,17,613].includes(code)?'Request limit reached. Try again later.':'Phone profile request failed.'
    return reply({error:'WhatsApp (HTTP '+r.status+(code?', Meta '+code:'')+'). '+reason},502)
   }
+  if(!r.ok&&!notion){
+   const code=(await r.json().catch(()=>null))?.error?.code
+   return reply({error:name+' HTTP '+r.status+(Number.isInteger(code)?' · Meta '+code:'')+' · '+(code===190?'Session expired. Connect Meta again.':name==='Instagram'?'Check the linked professional account and instagram_manage_messages.':'Check Page messaging access and pages_messaging.')},code===190?403:502)
+  }
   if(!r.ok)throw Error()
   const v=await r.json().catch(()=>null)
   if(wa&&!v)return reply({error:'WhatsApp returned invalid data (HTTP '+r.status+'). Retry the phone profile check.'},502)
@@ -100,7 +109,7 @@ function landing(){
  // A same-origin request from this page can use the Strict DS session cookie.
  const nonce=crypto.randomUUID()
  return new Response(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>DS · Meta</title>
- <h2>DS Assistant</h2><p id="result">Checking Meta login…</p><a href="/#devices">Return to Connections</a>
+ <h2>DS Assistant</h2><p id="result">Checking Meta login…</p><a href="/#connections">Return to Connections</a>
  <script nonce="${nonce}">
  const query=new URLSearchParams(location.search),out=document.getElementById('result')
  history.replaceState(null,'',location.pathname)
@@ -122,8 +131,14 @@ async function handleMeta(action,req,env,session){
  if(preview&&!ads&&!get('grant')&&env.META_PAGE_TOKEN)return servicePreview(action,env)
  const secret=env.META_APP_SECRET?.trim()
  if(!secret)return fail('Add META_APP_SECRET as a production Pages secret and redeploy DS.',503)
+ // A refreshed, already verified Firebase token retains sub and auth_time.
+ let binding=session
+ try{
+  const c=JSON.parse(atob(session.split('.')[1].replaceAll('-','+').replaceAll('_','/')))
+  if(c.sub&&Number.isInteger(c.auth_time))binding=JSON.stringify([c.sub,c.auth_time])
+ }catch{}
  const enc=new TextEncoder()
- const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode('DS-meta:'+secret+':'+session)),'AES-GCM',false,['encrypt','decrypt'])
+ const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode('DS-meta:'+secret+':'+binding)),'AES-GCM',false,['encrypt','decrypt'])
  async function save(name,value,age){
   const iv=crypto.getRandomValues(new Uint8Array(12))
   const bytes=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(name)},key,enc.encode(JSON.stringify([Date.now()+age*1000,value])))
@@ -140,19 +155,20 @@ async function handleMeta(action,req,env,session){
  }
  if(action==='start'){
   const state=crypto.randomUUID()
-  await save('state',state,600)
+  await save('state',{state,remember:(await req.json().catch(()=>null))?.remember===true},600)
   return reply({url:'https://www.facebook.com/v25.0/dialog/oauth?'+new URLSearchParams({client_id,config_id,state,response_type:'code',redirect_uri:callback})})
  }
  try{
   const options={redirect:'manual',signal:AbortSignal.timeout(15000)}
   if(action==='finish'){
    const {state,code}=await req.json()
-   if(!state||state!==await read('state')||typeof code!=='string'||!code||code.length>8192)return fail('Login expired. Connect Meta again.',403)
+   const pending=await read('state')
+   if(!state||state!==pending?.state||typeof code!=='string'||!code||code.length>8192)return fail('Login expired. Connect Meta again.',403)
    set('state','',0)
    const r=await fetch(graph+'oauth/access_token',{...options,method:'POST',body:new URLSearchParams({client_id,client_secret:secret,code,redirect_uri:callback})})
    const v=await r.json().catch(()=>null)
    if(!r.ok||!v?.access_token)return fail('Meta declined login. Check the app secret and redirect URI, then reconnect.',502)
-   await save('grant',v.access_token,Math.min(3600,v.expires_in||3600))
+   await save('grant',v.access_token,Math.min(pending.remember?2592000:3600,v.expires_in||3600))
    return reply({ok:true})
   }
   const grant=await read('grant')

@@ -32,3 +32,14 @@ assert.match(failure.error,/Ad account list.*Meta 10.*ads_read/)
 assert.doesNotMatch(failure.error,/private/)
 Date.now=()=>Number.MAX_SAFE_INTEGER
 assert.equal((await call('services/MetaAds',cookie(grant))).status,403)
+
+const firebaseSession=(sub,auth_time,iat)=>'a.'+Buffer.from(JSON.stringify({sub,auth_time,iat})).toString('base64url')+'.c'
+const first=firebaseSession('sample',1,1)
+global.fetch=async(url,o)=>url.endsWith('/oauth/access_token')?Response.json({access_token:'private',expires_in:9000}):normal(url,o)
+const login=await call('meta/start','',{remember:true},first)
+const state=new URL((await login.json()).url).searchParams.get('state')
+const kept=await call('meta/finish',cookie(login),{state,code:'sample'},first)
+assert.match(kept.headers.getSetCookie().at(-1),/Max-Age=9000/)
+assert.equal((await call('services/MetaAds',cookie(kept),{},firebaseSession('sample',1,2))).status,200)
+assert.equal((await call('services/MetaAds',cookie(kept),{},firebaseSession('sample',2,2))).status,403)
+assert.equal((await call('services/MetaAds',cookie(kept),{},firebaseSession('different',1,2))).status,403)
