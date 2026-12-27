@@ -269,7 +269,10 @@ function cloudSwitch(){
 }
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
 async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false){
- const include=!voiceOnly&&$('#includeReply')?.checked
+ const question=message,activeThread=threadId,include=!voiceOnly&&!!$('#includeReply')?.checked
+ const context=include?currentRecords():[]
+ const readOnly=!allowProposals(question)
+ const preview=context.length?'\n\nSaved DS records: '+JSON.stringify(context):''
  if(include){
   const facts=relevantMemory(message,/\b(my|me today|agenda|priorities|schedule|context|routines?|tasks?|plans?|reminders?|upcoming|deadlines?|saved|today|tomorrow)\b/i.test(message))
   if(facts&&new TextEncoder().encode(facts+message).length<=1150)message=facts+message
@@ -296,12 +299,12 @@ async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false)
   }
   return
  }
- if(locked||!voiceOnly&&!confirm((include?'Send the text below to ':'Send the text below to ')+selected+'? Check for private details.\n\n'+message))return
+ if(locked||!voiceOnly&&!confirm((include?'Send the text below to ':'Send the text below to ')+selected+'? Check for private details.\n\n'+message+preview))return
  chatBusy=true;updateChat();showPartial("Thinking…")
  try{
   const instruction='Reply in English only. '
   const prompt=new TextEncoder().encode(instruction+message).length<=1200?instruction+message:message
-  const send=()=>api('chat','POST',{message:prompt,provider:selected,stream:true})
+  const send=results=>api('chat','POST',{message:prompt,provider:selected,stream:true,context,readOnly,spoken:!!spoken,results})
   let a
   try{a=await send()}catch(error){
    if(!/service error \(50[234]\)/i.test(error.message)&&error.status!==503)throw error
@@ -313,6 +316,23 @@ async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false)
     return
    }
   }
+  if(locked||page!=='Chat'||activeThread!==threadId)return
+  const initial=a.calls||[]
+  const reads=initial.filter(c=>c.name==='get_records')
+  if(reads.length){
+   const results=reads.slice(0,4).map(c=>({filter:c.args,records:compactRecords(dsRecords(c.args),Math.floor(2400/reads.length))}))
+   const local=results.flatMap(x=>x.records).map(r=>[r.title,r.date,r.time].filter(Boolean).join(' · ')).join('\n')
+   if(include&&confirm('Share matching records with '+selected+'?\n\n'+JSON.stringify(results)))a=await send(results)
+   else a={answer:local||'No matching DS records found.'}
+  }
+  if(locked||page!=='Chat'||activeThread!==threadId)return
+  const writes=[...initial,...(reads.length?a.calls||[]:[])].filter(c=>c.name!=='get_records')
+  if(writes.length&&!readOnly){
+   const cards=writes.slice(0,12).map(c=>proposal(c,question))
+   for(const action of cards)turns.push({role:'assistant',content:'Please review and confirm.',action})
+   return
+  }
+  if(writes.length||a.calls?.length||/\b(?:I(?: have|’ve|'ve)? |successfully |already )(?:saved|scheduled|sent|created|added|updated|booked)\b/i.test(a.answer||''))a={answer:'No changes were made. Please specify the item and date.'}
   if(!locked){turns.push({role:'assistant',content:a.answer?.trim()||'Empty reply. Try again or select another provider.',source:selected});if(typeof voiceReply!=='function'&&page==='Chat'&&!document.hidden&&(spoken||autoRead)&&a.answer?.length<=320)readLast()}
  }catch(e){
   if(!locked)turns.push({role:'assistant',content:edgeHost?(e.endpoint||e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
@@ -329,7 +349,7 @@ if(hosted){
 
 async function readReply(response,onText){
  const reader=response.body.getReader(),decoder=new TextDecoder()
- let pending='',answer='',finished=false
+ let pending='',answer='',finished=false,calls=[]
  while(true){
   const {done,value}=await reader.read()
   if(done)break
@@ -338,11 +358,13 @@ async function readReply(response,onText){
   for(const line of lines){
    if(!line)continue
    const event=JSON.parse(line)
+   if(Array.isArray(event.calls))calls=event.calls
    if(event.done)finished=true
    if(event.text){answer+=event.text;onText(answer)}
   }
  }
- if(!finished||!answer.trim())throw Error('Incomplete reply')
+ if(!finished||!answer.trim()&&!calls.length)throw Error('Incomplete reply')
+ if(calls.length)return {calls}
  return {answer}
 }
 function showPartial(text){
@@ -459,4 +481,64 @@ async function metric(type,area,status=0){
 if(edgeHost){
  window.addEventListener('error',()=>metric('error','runtime'))
  window.addEventListener('unhandledrejection',()=>metric('error','promise'))
+}
+
+// Vault access stays in the unlocked browser. Project only display fields.
+const dsModules={tasks:'Tasks',planner:'Planner',notes:'Notes',domains:'Domains',vehicle:'Vehicle',rent:'Rent',solar:'Solar',billing:'Billing'}
+function dsRecords({module='all',date,query}={}){
+ if(locked||module!=='all'&&!Object.hasOwn(dsModules,module))return []
+ const rows=[]
+ for(const x of data){
+  if(x.done||x.audio||x.expires&&x.expires<=Date.now())continue
+  const kind=({Task:'tasks',Event:'planner',Note:'notes',Memo:'notes',Domain:'domains',Vehicle:'vehicle',Rent:'rent',Solar:'solar',Request:'billing',Bill:'billing',Routine:'routines'})[x.kind]
+  if(!kind)continue
+  const area=x.section?.toLowerCase()||kind
+  if(module!=='all'&&module!==area&&!(module==='tasks'&&(kind==='tasks'||x.section)))continue
+  if(date&&x.date!==date||query&&!String(x.title).toLowerCase().includes(query.toLowerCase()))continue
+  rows.push({module:area,title:String(x.title||'').slice(0,130),date:x.date,time:x.time,cycle:x.cycle,amount:x.amount,exact:x.exactDate})
+ }
+ return rows
+}
+function compactRecords(rows,limit=2800){
+ const out=[]
+ for(const row of rows){
+  if(out.length===16||new TextEncoder().encode(JSON.stringify([...out,row])).length>limit)break
+  out.push(row)
+ }
+ return out
+}
+function currentRecords(){
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date())
+ const tomorrow=offsetDate(today,1)
+ const buckets={}
+ for(const row of dsRecords()){
+  if(['tasks','planner'].includes(row.module)&&row.date!==today&&row.date!==tomorrow)continue
+  if(!['notes','routines'].includes(row.module)&&row.date&&row.date<today)continue
+  if(!Object.hasOwn(dsModules,row.module)&&row.module!=='routines')continue
+  ;(buckets[row.module]??=[]).push(row)
+ }
+ const groups=Object.values(buckets).map(items=>items.sort((a,b)=>(a.module==='notes'?-1:1)*String(a.date).localeCompare(String(b.date))))
+ return compactRecords([0,1,2,3].flatMap(i=>groups.map(group=>group[i]).filter(Boolean)))
+}
+function proposal({name,args:p},message){
+ const memo=name==='propose_note',event=name==='propose_planner_event'
+ if(!p||!memo&&!event&&name!=='propose_task_reminder')throw Error('Unknown action.')
+ const title=memo?p.content:event?p.event_name:p.title
+ if(typeof title!=='string'||!title.trim()||title.length>850||(!memo&&!p.date)||memo&&typeof p.permanent!=='boolean')throw Error('Incomplete action.')
+ if(p.date&&(!/^\d{4}-\d\d-\d\d$/.test(p.date)||new Date(p.date).toISOString().slice(0,10)!==p.date)||p.time&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time))throw Error('Invalid schedule.')
+ const record={id:crypto.randomUUID(),kind:memo?(p.permanent?'Memo':'Note'):event?'Event':'Task',title:title.trim(),date:p.date||day,time:memo?'':p.time||''}
+ if(!memo&&!event&&p.module!=='tasks'){
+  const section=dsModules[p.module]
+  if(!sectionsWithTasks.includes(section))throw Error('Unsupported module.')
+  Object.assign(record,{section,exactDate:p.date,workMonth:p.date.slice(0,7)})
+  if(section==='Rent')Object.assign(record,{kind:'Rent',amount:'0'})
+  if(section==='Billing')Object.assign(record,{kind:'Request',company})
+ }
+ if(typeof p.notes==='string')record.notes=p.notes.slice(0,400)
+ const calendar=!memo&&/\bcalendar\b/i.test(message)&&!/\b(?:no|without|do not|don't)\b.*\bcalendar\b/i.test(message)&&(event||p.sync_google_calendar===true)
+ return {record,state:'draft',calendar,email:calendar?grants.get('TaskCalendar')?.email:'',editing:!memo&&!record.time||record.kind==='Rent'}
+}
+function allowProposals(text){
+ return !/^(?:(?:hey ds|hi|hello)[, ]+)?(?:what|which|when|how|why|who|where|show|list|tell me|explain|do you|are you)\b/i.test(text)&&
+ !/\b(?:don't|do not|never|cancel)\b/i.test(text)&&/\b(?:create|add|save|schedule|remind|set|book|plan|note|remember|organize|arrange|put|log|pencil|jot|record|write|register|need to|want to)\b/i.test(text)
 }

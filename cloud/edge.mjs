@@ -108,8 +108,9 @@ export default {async fetch(req,env){
  }
  if(u.pathname==='/api/chat'&&req.method==='POST'){
   try{
-   const {provider,message,stream}=await req.json()
-   const answer=await ask(provider,message,env,fetch,stream===true)
+   const {provider,message,stream,...options}=await req.json()
+   const answer=await ask(provider,message,env,fetch,stream===true,options)
+   if(answer.calls)return reply(200,answer)
    return typeof answer==='string'?reply(200,{answer}):new Response(answer,{headers:{'Content-Type':'application/x-ndjson','Cache-Control':'no-store, no-transform'}})
   }catch(e){return e instanceof ChatError?reply(e.status,{error:e.message}):reply(502,{error:'DS could not reach the AI service. Try again later.'})}
  }

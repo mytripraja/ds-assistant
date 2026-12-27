@@ -1,0 +1,144 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "propose_task_reminder",
+      "description": "Propose a single task or reminder card (Confirm/Edit/Cancel) for Tasks, Domains, Vehicle, Rent, Solar, or Billing. Call once per distinct reminder time.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Short action title, e.g. 'Buy birthday gift' or 'Renew deepusiva.com'."
+          },
+          "date": {
+            "type": "string",
+            "description": "ISO date YYYY-MM-DD in Asia/Kolkata timezone."
+          },
+          "time": {
+            "type": "string",
+            "description": "24-hour time HH:MM (e.g. '12:00', '16:00'). Omit if untimed."
+          },
+          "module": {
+            "type": "string",
+            "enum": [
+              "tasks",
+              "domains",
+              "vehicle",
+              "rent",
+              "solar",
+              "billing"
+            ]
+          },
+          "sync_google_calendar": {
+            "type": "boolean",
+            "description": "True if the user asks to add it to Calendar."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Optional short details."
+          }
+        },
+        "required": [
+          "title",
+          "date",
+          "module"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "propose_planner_event",
+      "description": "Propose an event or function card for the Planner module.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "event_name": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "description": "ISO date YYYY-MM-DD."
+          },
+          "time": {
+            "type": "string",
+            "description": "24-hour time HH:MM."
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_name",
+          "date"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "propose_note",
+      "description": "Propose saving a quick note or permanent notepad entry.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "description": "ISO date YYYY-MM-DD."
+          },
+          "permanent": {
+            "type": "boolean",
+            "description": "True for permanent Notepad; false for 24-hour Quick Note."
+          }
+        },
+        "required": [
+          "content",
+          "permanent"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "get_records",
+      "description": "Read live encrypted records from the user's local/synced vault to answer questions about tasks, planner events, notes, domains, vehicles, rent, solar, or billing.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string",
+            "enum": [
+              "all",
+              "tasks",
+              "planner",
+              "notes",
+              "domains",
+              "vehicle",
+              "rent",
+              "solar",
+              "billing"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "description": "Optional ISO date YYYY-MM-DD filter."
+          },
+          "query": {
+            "type": "string",
+            "description": "Optional keyword filter."
+          }
+        },
+        "required": [
+          "module"
+        ]
+      }
+    }
+  }
+]

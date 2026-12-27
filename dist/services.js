@@ -181,7 +181,7 @@ async function useService(name){
 
 function simpleChat(){
  const last=turns.at(-1)
- const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include recent chat with this provider and saved tasks and routines (preview before sending)</label>'
+ const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include recent chat and saved records, including notes (preview before sending)</label>'
  const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome='<div class=intro><h2>What can I help with?</h2><div>'+button('Plan my day',"fillQuestion('My day')")+button('Review spending',"fillQuestion('Daily report')")+button('Connect an app',"go('Connections')")+'</div></div>'
  return '<section class=chatDesk>'+threadMenu()+'<div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
@@ -570,7 +570,7 @@ function resumeWork(index){
 
 function actionCard(turn,i){
  const {record:r,state,editing,calendar,email,error}=turn.action
- const summary=esc(r.title)+'<br>'+esc([r.date&&workLabel(r.date),r.time||'No time',calendar?email:r.section].filter(Boolean).join(' · '))
+ const summary=esc(r.title)+(r.notes?'<br>'+esc(r.notes):'')+'<br>'+esc([r.date&&workLabel(r.date),r.time||'No time',calendar?email:r.section].filter(Boolean).join(' · '))
  const control=(label,fn)=>button(label,fn+'('+i+')')
  const badge={pending:'Working on it…',confirmed:'✅ Confirmed',local:'Saved on this device',failed:'❌ Failed'}[state]
  const fields='<input aria-label="Task title" maxlength="850" required value="'+esc(r.title)+'"><input aria-label="Reminder date" type=date required value="'+esc(r.date)+'"><input aria-label="Reminder time" type=time value="'+esc(r.time||'')+'">'+(r.kind==='Rent'?'<input aria-label="Rent amount" type=number min=0 step=0.01 value="'+esc(r.amount||0)+'">':'')
@@ -705,7 +705,7 @@ async function confirmAction(i){
  a.state='pending';a.error='';turn.content=a.calendar?'Adding your calendar event…':'Saving…'
  refreshAction(i)
  try{
-  if(a.calendar){if(r.kind==='Event'&&!a.originalCalendar)await writeTask(a);await writeCalendar(a);a.state='confirmed';turn.content='Added to Google Calendar with a reminder at '+r.time+'.'}
+  if(a.calendar){if(!a.originalCalendar)await writeTask(a);await writeCalendar(a);a.state='confirmed';turn.content='Added to Google Calendar with a reminder at '+r.time+'.'}
   else{
    const receipt=await writeTask(a)
    if(r.calendarId)await writeCalendar(a)
@@ -724,16 +724,27 @@ async function confirmAction(i){
 function explicitDraft(text){
  const s=text.trim().replace(/^(?:hey ds|hi|hello)[, ]+/i,'').replace(/^(?:please )?(?:(?:can|could|would) you )?(?:please )?/i,'')
  const note=s.match(/^(?:(?:add|create|write|take|make|save|keep|set|schedule) (?:a |an |this |my )?(?:new )?(?:in (?:my )?)?)?(?:(temporary|temp|permanent) )?(?:notes?|notepad|memo|remember that)\b(?: (?:in (?:my )?(?:notes|notepad)|that|to))?[: ,\-]*(.*)$/i)
- const draft=(kind,title,date,time='',calendar=false)=>({calendar,email:calendar?grants.get('TaskCalendar')?.email:'',state:'draft',editing:!title||!date||(!time&&!['Memo','Note'].includes(kind)),record:{id:crypto.randomUUID(),kind,title,date,time}})
+ // Fast path uses the same proposal builder as the provider tools.
+ const draft=(kind,title,date,time='',calendar=false)=>{
+  if(!title||!date)return {calendar,state:'draft',editing:true,record:{id:crypto.randomUUID(),kind,title,date,time}}
+  if(kind==='Note'||kind==='Memo')return proposal({name:'propose_note',args:{content:title,permanent:kind==='Memo',date}},s)
+  if(kind==='Event')return proposal({name:'propose_planner_event',args:{event_name:title,date,time}},s)
+  const section=workSections.find(([name,re])=>sectionsWithTasks.includes(name)&&re.test(title))
+  return proposal({name:'propose_task_reminder',args:{title,date,time,module:section?.[0].toLowerCase()||'tasks',sync_google_calendar:calendar}},s)
+ }
  const filing=s.match(/^(?:add|save|put|write) (.+?) (?:to|in|into) (?:my |the )?(?:planner )?(?:notes|notepad)[.!]?$/i)
  if(filing)return draft('Memo',filing[1].replace(/^a note[: ]+/i,''),day)
  if(note)return draft(/^temp/i.test(note[1]||'')?'Note':'Memo',note[2],day)
  const match=s.match(/^(?:(?:add|create|make|set|schedule|plan|book|put) (?:me )?(?:a |an |my |the |two |three |\d+ |some )?(?:new )?((?:google )?calendar events?|events?|meetings?|tasks?|reminders?)\b|remind me\b|schedule\b|(?:reminders?|events?):)(.*)$/i)
  if(!match||/^remind me in .+? (?:minutes?|hours?) to /i.test(s))return null
  const kind=/event|meeting/i.test(match[1]||'')||!match[1]&&/^schedule\b|^events?:/i.test(s)?'Event':'Task'
- const calendar=/calendar/i.test(match[1]||'')
- const details=normalizePlanDate(match[2].replace(/^[: ,]+/,'')).replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: (?:fifteen|thirty|forty five))? [ap]\.?\s*m\b/gi,word=>readWhen(word).time||word)
+ const calendar=/calendar/i.test(match[1]||'')||/\b(?:to|in|on) (?:my )?(?:google )?calendar\b/i.test(s)
+ const details=normalizePlanDate(match[2].replace(/\b(?:and (?:add|put|sync) (?:it )?)?(?:to|in|on) (?:my )?(?:google )?calendar\b/gi,'').replace(/^[: ,]+/,'')).replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?: (?:fifteen|thirty|forty five))? [ap]\.?\s*m\b/gi,word=>readWhen(word).time||word)
  const when=readWhen(details)
+ const chunks=details.split(/\s+(?:and then|and|then)\s+(?=(?:remind me to |to )?(?:call|visit|meet|buy|send|review|pay|check|renew|collect|pick up|go|book|finish|submit)\b)/i)
+ if(kind==='Task'&&chunks.length>1&&chunks.length<=12){
+  return chunks.flatMap(part=>explicitDraft('Remind me to '+part.replace(/^remind me to /i,'')+(!readWhen(part).date&&when.date?' '+when.date:'')))
+ }
  const times=[]
  let title=details.replace(/\b(?:for |on )?(today|tomorrow|20\d\d-\d\d-\d\d)\b/gi,' ')
  title=title.replace(/\b(?:at\s+)?(?:\d{1,2}(?::\d\d)?\s*[ap]\.?m\.?|(?:[01]\d|2[0-3]):[0-5]\d)\b/gi,token=>{
@@ -746,6 +757,7 @@ function explicitDraft(text){
  .replace(/^(?:(?:to|for|at|on|about|both)\s+)+/i,'').replace(/(?:\s+(?:and|at|for|on|both|again|also)\b|[ ,.!?])+$/gi,'').trim()
  const entries=[...new Set(times.length?times:[''])].map(time=>{
   const date=when.date||(time?(new Date(day+'T'+time)>new Date()?day:offsetDate(day,1)):'')
+  if(date&&(!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))return draft(kind,title,'',time,calendar)
   return draft(kind,title,date,time,calendar)
  })
  return entries.length===1?entries[0]:entries

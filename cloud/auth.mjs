@@ -1,3 +1,4 @@
+import {configure,collector} from './intelligence.mjs'
 import {createRemoteJWKSet,jwtVerify} from 'jose'
 const project='ds-assistant-e0cda'
 const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'))
@@ -26,16 +27,16 @@ export async function owner(...args){return (await verifyOwner(...args)).uid||nu
 export class ChatError extends Error {
  constructor(status,message){super(message);this.status=status}
 }
-export async function ask(provider,message,env,send=fetch,stream=false){
+export async function ask(provider,message,env,send=fetch,stream=false,options={}){
  const gem=provider==='Gemini'
  if(!gem&&provider!=='Groq')throw new ChatError(400,'Choose Gemini or Groq.')
  const setting=gem?'GEMINI_API_KEY':'GROQ_API_KEY'
  const key=env[setting]?.trim().replace(/^"([^"]+)"$/,'$1')
  if(!key||/[\s{}]/.test(key))throw new ChatError(503,'Check '+setting+' on the ds-assistant Worker. Enter only the key.')
  if(typeof message!=='string'||!message.trim()||message.length>1200)throw new ChatError(400,'Enter a message of 1 to 1,200 characters.')
- const system='You are DS. Answer briefly in English. You cannot access accounts or take actions. Never claim that you did.'
  const url=gem?'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(env.GEMINI_MODEL||'gemini-3.5-flash-lite')+':generateContent':'https://api.groq.com/openai/v1/chat/completions'
- const data=gem?{systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:message}]}],generationConfig:{maxOutputTokens:1200}}:{model:env.GROQ_MODEL||'openai/gpt-oss-120b',messages:[{role:'system',content:system},{role:'user',content:message}],max_completion_tokens:1500}
+ const data=gem?{contents:[{role:'user',parts:[{text:message}]}],generationConfig:{maxOutputTokens:1200}}:{model:env.GROQ_MODEL||'openai/gpt-oss-120b',messages:[{role:'user',content:message}],max_completion_tokens:1500}
+ configure(gem,data,options)
  if(stream&&!gem)data.stream=true
  const endpoint=stream&&gem?url.replace(':generateContent',':streamGenerateContent?alt=sse'):url
  const r=await send(endpoint,{method:'POST',redirect:'manual',headers:{'content-type':'application/json',...(gem?{'x-goog-api-key':key}:{Authorization:'Bearer '+key})},body:JSON.stringify(data)})
@@ -52,7 +53,11 @@ export async function ask(provider,message,env,send=fetch,stream=false){
  }
  if(stream&&r.headers.get('content-type')?.includes('text/event-stream'))return textStream(r.body,gem)
  const v=await r.json()
- const answer=gem?v.candidates?.[0]?.content?.parts?.map(x=>x.text).join(''):v.choices?.[0]?.message?.content
+ const pending=collector(gem)
+ pending.accept(gem?v.candidates?.[0]:v.choices?.[0])
+ const calls=pending.calls()
+ if(calls.length)return {calls}
+ const answer=gem?v.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(x=>x.text).join(''):v.choices?.[0]?.message?.content
  if(!answer)throw new ChatError(502,v.promptFeedback?.blockReason||v.candidates?.[0]?.finishReason==='SAFETY'?'The provider blocked this request.':provider+' returned no text. Try a shorter question.')
  return answer
 }
@@ -98,6 +103,7 @@ export async function transcribe(req,env,send=fetch){
 
 // Forward only visible text, never provider metadata or reasoning.
 function textStream(body,gem){
+ const tools=collector(gem)
  const decoder=new TextDecoder(),encoder=new TextEncoder()
  let pending='',finished=false
  function line(raw,out){
@@ -108,6 +114,7 @@ function textStream(body,gem){
   const event=JSON.parse(value)
   if(event.error)throw Error('Generation failed')
   const part=gem?event.candidates?.[0]:event.choices?.[0]
+  tools.accept(part)
   const text=gem?part?.content?.parts?.filter(p=>!p.thought).map(p=>p.text).join(''):part?.delta?.content
   if(text)out.enqueue(encoder.encode(JSON.stringify({text})+'\n'))
   if(part?.finishReason||part?.finish_reason)finished=true
@@ -120,6 +127,8 @@ function textStream(body,gem){
   },
   flush(out){
    line(pending+decoder.decode(),out)
+   const calls=tools.calls()
+   if(calls.length&&finished)out.enqueue(encoder.encode(JSON.stringify({calls})+'\n'))
    if(finished)out.enqueue(encoder.encode('{"done":true}\n'))
   }
  }))
