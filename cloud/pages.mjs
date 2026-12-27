@@ -305,7 +305,7 @@ async function socialSchedule(request,env){
 async function health(){
  let ok=false
  try{
-  const r=await fetch(backend+'/api/config',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)})
+  const r=await fetch(backend+'/api/config',{headers:{Origin:backend},redirect:'manual'})
   const config=await r.json()
   ok=r.ok&&config.configured===true&&!!config.apiKey
  }catch{}
@@ -316,7 +316,7 @@ async function integration(request,env,token,mail){
  if(Number(request.headers.get('content-length'))>8192)return fail('Request too large.',413)
  const q=await request.json().catch(()=>null)
  if(!q)return fail('Invalid request.')
- const post=(url,data,headers={})=>fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(9000),headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)})
+ const post=(url,data,headers={})=>fetch(url,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(9000),headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)})
  try{
   if(mail){
    if(!env.RESEND_API_KEY)return fail('Resend is not configured.',503)
