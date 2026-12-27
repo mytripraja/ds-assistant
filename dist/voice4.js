@@ -69,7 +69,7 @@ function cardInfo(t){
   if(b.editing)return ['Finish editing and review your changes.',false]
   const target=b.to||b.account||''
   const when=b.date||b.when
-  const action=b.kind==='schedule'?'schedule a post on':b.kind==='cancel'?'cancel the post on':b.kind==='handoff'?'open a draft for':'send a reply to'
+  const action=b.kind==='notify'?'send a test email notification to':b.kind==='schedule'?'schedule a post on':b.kind==='cancel'?'cancel the post on':b.kind==='handoff'?'open a draft for':'send a reply to'
   return ['Ready to '+action+' '+target+(when?' for '+new Date(when).toLocaleString('en-IN'):'')+'. '+cleanSpeech(b.text).slice(0,150),!!target&&(b.kind!=='schedule'||!!b.date)]
  }
  if(a?.state==='draft'){

@@ -10,9 +10,12 @@ export default {
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
   const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect)$/)?.[1]
+  if(pathname==='/api/health'&&request.method==='GET')return health()
+  const extra=['/api/metric','/api/notify'].includes(pathname)
   const routes={'/api/leads':['GET','POST'],'/api/claim':['POST'],'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
   const service=pathname.match(/^\/api\/services\/(WhatsApp|Facebook|Instagram|MetaAds|AdsCheck|Notion)$/)?.[1]
   const social=pathname==='/api/social'
+  if(extra)routes[pathname]=['POST']
   if(social)routes[pathname]=['POST']
   if(meta)routes[pathname]=['POST']
   if(service)routes[pathname]=['GET']
@@ -20,7 +23,7 @@ export default {
   if(origin!=='https://assistant.deepusiva.com'||(request.method!=='GET'&&request.headers.get('Origin')!==origin))return new Response(null,{status:403})
   const session=pathname==='/api/session'
   const cookie=(token,age)=>'__Host-ds='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age
-  if((session||service||meta||social)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
+  if((session||service||meta||social||extra)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
   if(session&&request.method==='DELETE'){
    const clear=new Headers({'Set-Cookie':cookie('',0),'Cache-Control':'no-store'})
    for(const name of ['state','grant'])clear.append('Set-Cookie','__Host-dsm'+name+'=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
@@ -35,11 +38,12 @@ export default {
   if(!session&&saved&&!headers.has('Authorization'))headers.set('Authorization','Bearer '+saved)
   const token=headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1]
   if(session&&!token)return new Response(null,{status:401})
-  const upstream=await fetch(backend+((session||service||meta||social)?'/api/status':pathname),{method:session||meta||social?'GET':request.method,headers,body:session||meta||social?undefined:request.body,redirect:'manual'})
+  const upstream=await fetch(backend+((session||service||meta||social||extra)?'/api/status':pathname),{method:session||meta||social||extra?'GET':request.method,headers,body:session||meta||social||extra?undefined:request.body,redirect:'manual'})
   if(pathname==='/api/chat'&&upstream.status===200&&upstream.headers.get('content-type')==='application/x-ndjson')return new Response(upstream.body,{headers:{'Content-Type':'application/x-ndjson','Cache-Control':'no-store, no-transform','X-Content-Type-Options':'nosniff'}})
   if(!upstream.headers.get('content-type')?.includes('application/json'))return Response.json({error:'Backend unavailable'},{status:502})
-  if(meta||service||social){
+  if(meta||service||social||extra){
    if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})
+   if(extra)return integration(request,env,token,pathname==='/api/notify')
    if(social){
     const q=await request.clone().json().catch(()=>null)
     if(['schedule','cancel'].includes(q?.action)){
@@ -55,7 +59,7 @@ export default {
   if((session||pathname==='/api/status')&&upstream.ok&&token){
    const claims=JSON.parse(atob(token.split('.')[1].replaceAll('-','+').replaceAll('_','/')))
    const status=await upstream.json()
-   const setup={Notion:!!env?.NOTION_TOKEN,Postiz:!!(env?.POSTIZ_API_URL&&env?.POSTIZ_API_KEY),WhatsApp:!!(env?.WHATSAPP_PHONE_ID&&env?.WHATSAPP_TOKEN),Meta:!!env?.META_APP_SECRET}
+   const setup={Sentry:!!env?.SENTRY_DSN,PostHog:!!env?.POSTHOG_KEY,Resend:!!env?.RESEND_API_KEY,Notion:!!env?.NOTION_TOKEN,Postiz:!!(env?.POSTIZ_API_URL&&env?.POSTIZ_API_KEY),WhatsApp:!!(env?.WHATSAPP_PHONE_ID&&env?.WHATSAPP_TOKEN),Meta:!!env?.META_APP_SECRET}
    return Response.json({...status,setup,email:claims.email,expires:claims.exp},{headers:{'Cache-Control':'no-store',...(session?{'Set-Cookie':cookie(token,3600)}:{})}})
   }
   return new Response(upstream.body,{status:upstream.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})
@@ -295,4 +299,47 @@ async function socialSchedule(request,env){
   if(typeof result[0]?.postId!=='string'||!/^[a-zA-Z0-9_-]{1,120}$/.test(result[0].postId))throw Error()
   return reply({id:result[0].postId})
  }catch{return reply({error:'Could not confirm with Postiz. Check its queue before retrying.'},502)}
+}
+
+// Public probe exercises the production routing and owner configuration without a login.
+async function health(){
+ let ok=false
+ try{
+  const r=await fetch(backend+'/api/config',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000)})
+  const config=await r.json()
+  ok=r.ok&&config.configured===true&&!!config.apiKey
+ }catch{}
+ return Response.json({ready:ok},{status:ok?200:503,headers:{'Cache-Control':'no-store'}})
+}
+async function integration(request,env,token,mail){
+ const fail=(error,status=400)=>Response.json({error},{status})
+ if(Number(request.headers.get('content-length'))>8192)return fail('Request too large.',413)
+ const q=await request.json().catch(()=>null)
+ if(!q)return fail('Invalid request.')
+ const post=(url,data,headers={})=>fetch(url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(9000),headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)})
+ try{
+  if(mail){
+   if(!env.RESEND_API_KEY)return fail('Resend is not configured.',503)
+   const owner=JSON.parse(atob(token.split('.')[1].replaceAll('-','+').replaceAll('_','/'))).email
+   if(!owner||q.to!==owner||q.approved!==true||q.action!=='notify'||typeof q.text!=='string'||!q.text.trim()||q.text.length>1600||!/^[a-f0-9-]{36}$/.test(q.operation))return fail('Review the owner address and message first.')
+   const r=await post('https://api.resend.com/emails',{from:'DS Assistant <onboarding@resend.dev>',to:[owner],subject:'DS Assistant notification',text:q.text},{Authorization:'Bearer '+env.RESEND_API_KEY,'Idempotency-Key':'ds-'+q.operation})
+   const v=await r.json()
+   if(!r.ok||!v?.id)return fail(r.status===403?'Resend test mode requires the Resend owner address. Verify a sending domain for other recipients.':'Resend did not verify acceptance. HTTP '+r.status,502)
+   return Response.json({id:v.id})
+  }
+  // Only fixed categories and coarse measurements leave DS. Never forward request headers.
+  if(q.type==='error'&&['sync','auth','connection','runtime','promise','decrypt'].includes(q.area)){
+   if(!env.SENTRY_DSN)return fail('Sentry unavailable.',503)
+   const d=new URL(env.SENTRY_DSN)
+   if(!/^o[0-9]+\.ingest\.de\.sentry\.io$/.test(d.hostname)||!/^\/[0-9]+$/.test(d.pathname))return fail('Check DSN.',503)
+   const status=Number.isInteger(q.status)&&q.status>=400&&q.status<=599?q.status:0
+   const r=await post('https://'+d.hostname+'/api'+d.pathname+'/store/',{event_id:crypto.randomUUID().replaceAll('-',''),platform:'javascript',level:'error',environment:'production',message:'DS '+q.area+' failure',tags:{area:q.area,http:String(status)}},{'X-Sentry-Auth':'Sentry sentry_version=7, sentry_key='+d.username})
+   if(!r.ok||!(await r.json())?.id)return fail('Sentry rejected the event.',502)
+  }else if(q.type==='usage'&&['Chat','Tasks','Notes','Planner','Devices','Connections','Reports','Startup'].includes(q.area)){
+   if(!env.POSTHOG_KEY)return fail('PostHog unavailable.',503)
+   const r=await post('https://eu.i.posthog.com/i/v0/e/',{api_key:env.POSTHOG_KEY,event:'ds_feature_opened',properties:{distinct_id:crypto.randomUUID(),feature:q.area,load_bucket:['fast','moderate','slow'].includes(q.speed)?q.speed:'unknown',$process_person_profile:false,$geoip_disable:true}})
+   if(!r.ok)return fail('PostHog rejected the event.',502)
+  }else return fail('Unsupported event.')
+  return Response.json({ok:true})
+ }catch{return fail('Provider response unavailable.',502)}
 }

@@ -6,6 +6,8 @@ function startBusiness(draft){
  go('Chat');updateChat()
 }
 function businessCommand(s){
+ const notify=s.match(/^(?:draft |send )?(?:an? )?email notification(?: to me)?(?:[: ]+(.+))?$/i)
+ if(notify&&googleOK&&notificationOwner){turns.push({role:'user',content:s});draftNotification(notify[1]);return true}
  if(/\b(daily|weekly) business report\b/i.test(s)){
   turns.push({role:'user',content:s},{role:'assistant',content:businessReport(/weekly/i.test(s)?7:1,day)})
   updateChat();return true
@@ -52,6 +54,7 @@ async function businessClick(i,cmd,btn){
  const t=turns[i],b=t?.business,root=btn.closest('.business'),out=root.querySelector('[role=status]')
  if(locked||chatBusy||!btn.isConnected||!b)return
  if(cmd==='retry'&&b.state==='Failed'){
+  if(b.kind==='notify'){b.state='Draft';t.content='Review before retrying. Check your inbox first.';return updateChat()}
   b.state='Replaced';
   startBusiness({...b,remote:'',editing:b.kind!=='cancel'});return
  }
@@ -100,7 +103,7 @@ async function businessClick(i,cmd,btn){
  b.state='Pending';t.content='Working on it…';updateChat()
  try{
   const payload={...b,approved:true,action:b.kind}
-  const r=b.kind==='mail'?await sendGmail(b,grant):await api(b.kind==='reply'?'leads':'social','POST',payload)
+  const r=b.kind==='mail'?await sendGmail(b,grant):await api(b.kind==='notify'?'notify':b.kind==='reply'?'leads':'social','POST',payload)
   if(locked)return
   if(r.error||typeof r.id!=='string'||!r.id.trim()||(b.kind==='reply'&&(!r.id.startsWith('wamid.')||r.test!==b.test))||(b.kind==='cancel'&&(!r.cancelled||r.id!==b.id)))throw Error('Missing provider receipt.')
   b.remote=r.id;b.state=b.kind==='schedule'?'Scheduled':b.kind==='cancel'?'Cancelled':'Accepted'

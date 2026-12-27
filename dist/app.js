@@ -2,7 +2,7 @@ const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').re
 let data=[],page=cloudMode?'Chat':'Today',company='Dad',day='',month='',period='',reply=''
 const tabs=[...(cloudMode?['Connections']:[]),'Today','Chat','Inbox','Transfer','Vehicle','Routines','Domains','Tasks','Notes','Billing','Expenses','Rent','Payments','Accounts','Drafts','Solar','Planner','Setup'],companies=['Dad','Uncle','Friend 1','Friend 2']
 function save(){if(locked)return;data=data.filter(x=>!x.expires||x.expires>Date.now());persist();render();syncMeals()}
-function go(p){if(p!=='Chat'&&typeof disableMode==='function'&&voiceMode.on)disableMode();if(page==='Billing')clearBillFiles();if(p!=='Rent')endRentReport();stopAudio();page=p;syncRoute();reply='';render();window.scrollTo?.(0,0);document.querySelector?.('nav .on')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
+function go(p){if(p!=='Chat'&&typeof disableMode==='function'&&voiceMode.on)disableMode();if(page==='Billing')clearBillFiles();if(p!=='Rent')endRentReport();stopAudio();page=p;syncRoute();if(cloudMode&&['Chat','Tasks','Notes','Planner','Transfer','Connections','Reports'].includes(p))metric('usage',p==='Transfer'?'Devices':p);reply='';render();window.scrollTo?.(0,0);document.querySelector?.('nav .on')?.scrollIntoView?.({block:'nearest',inline:'nearest'})}
 function add(x){
  if(cloudMode&&!chatDraft&&['Domain','Rent','Request'].includes(x.kind))return reviewWork({Domain:'Domains',Rent:'Rent',Request:'Billing'}[x.kind],x)
  if(['Task','Event','Memo','Note'].includes(x.kind)&&typeof chatDraft!=='undefined'&&chatDraft){chatDraft.record={...x,id:crypto.randomUUID()};return}if(x.kind==='Note')x.expires=Date.now()+86400000;data.unshift({...x,id:crypto.randomUUID()});save()}
