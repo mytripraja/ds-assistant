@@ -17,7 +17,12 @@ export async function desk(action,req,query,graph,reply,claim){
    try{
     const ig=(await get(p,'?fields=instagram_business_account{id,username}')).instagram_business_account
     if(ig)item.instagram={id:ig.id,name:ig.username}
-   }catch{item.unknown=true}
+    }catch{
+    try{
+     const ig=(await get(p,'?fields=instagram_business_account')).instagram_business_account
+     if(ig?.id)item.instagram={id:ig.id}
+    }catch{item.unknown=true}
+   }
    return item
   }))
   return reply({accounts,more:list.length>25||!!pages.paging?.next})

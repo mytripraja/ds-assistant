@@ -42,3 +42,28 @@ dt{color:#69768b}dd{margin:0}form p{grid-column:1/-1}
 .sample{position:fixed;bottom:10px;right:10px;padding:6px 12px;background:#ffedbc;border-radius:9px;font-size:12px}.sample button{margin-left:8px}
 @media(max-width:1000px){.metrics{grid-template-columns:1fr 1fr}.panels{grid-template-columns:1fr}}
 @media(max-width:760px){main{display:block}nav{flex-direction:row;overflow:auto;white-space:nowrap}nav small{display:none}header{padding:12px}header b{font-size:15px}header small{display:none}button,select,input{min-height:44px}form{grid-template-columns:1fr}.metrics a,article{padding:12px}.metrics,.panels{gap:10px}section{padding-bottom:88px}.line{grid-template-columns:1fr .6fr 1fr}h1{font-size:22px}}
+body{background:#f4f7fa;color:#172c40}
+header{background:white;color:#172c40;border-bottom:1px solid #dae5e9}
+header i{background:#77e6c9;color:#102839}
+header small{color:#586d7c}
+nav{background:#102839;border:0}
+nav a{color:#deeaf2}
+nav small{color:#93aaba}
+nav a:hover,nav a.active{color:#98f8dc;background:#21544f}
+button.primary,button.primary:hover{background:#087f72;border-color:#087f72;color:white}
+.channelHero{background:#dff5f0;border:0;padding:26px;margin:16px 0 28px}
+.channelHero>small:first-child{color:#087568;font-weight:700;letter-spacing:.1em;display:block;margin-bottom:10px}
+.channelHero h2{font-size:24px}
+.channelHero p,.channelHero small{color:#3a5960}
+.channelRow{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.channelRow>div{display:block;flex:1 1 220px;min-width:0;margin:0}
+.channelRow p{margin:4px 0 0}
+.channelRow h3{font-size:16px}
+.jump,.channelRow button,.channelHero button,.badge{display:inline-block;background:#e0f6f0;color:#086858;border:0;padding:11px 16px;border-radius:8px;font-weight:600;margin:4px 8px 4px 0}
+.channelHero .jump,.channelHero button{background:white}
+.badge{background:#fff1db;color:#915000}
+.report{margin:20px 0;padding:16px;background:white;border-radius:10px}
+summary{cursor:pointer;font-weight:600}
+.adBody{padding:0}
+.review:not(:empty){display:block;padding:16px;background:#fff6df;border-radius:10px}
+@media(min-width:761px){main{grid-template-columns:222px minmax(0,1fr)}header{background:linear-gradient(90deg,#102839 222px,white 222px)}header b,header small{color:white}nav a{padding:12px 16px}}

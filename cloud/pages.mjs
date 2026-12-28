@@ -1,3 +1,4 @@
+import {whatsapp,advertising} from './channels.mjs'
 import {desk} from './desk.mjs'
 import {limiter} from '../workers/api/routes/limits.mjs'
 const limit=limiter()
@@ -9,12 +10,13 @@ export default {
   if(limited)return limited
   const {pathname,origin}=new URL(request.url)
   if(pathname==='/api/whatsapp/webhook'&&['GET','POST'].includes(request.method)){
+   if(env.INBOX)return whatsapp(request,env,'hook')
    const result=await fetch(backend+pathname+new URL(request.url).search,{method:request.method,headers:{'x-hub-signature-256':request.headers.get('x-hub-signature-256')||''},body:request.method==='POST'?request.body:undefined,redirect:'manual'})
    return result.status>=300&&result.status<400?new Response(null,{status:502}):result
   }
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
-  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect|verify|accounts|inbox|reply)$/)?.[1]
+  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect|verify|accounts|inbox|reply|advertising|verification)$/)?.[1]
   if(pathname==='/api/health'&&request.method==='GET')return health()
   const extra=['/api/metric','/api/notify'].includes(pathname)
   const routes={'/api/leads':['GET','POST'],'/api/claim':['POST'],'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
@@ -43,12 +45,18 @@ export default {
   if(!session&&saved&&!headers.has('Authorization'))headers.set('Authorization','Bearer '+saved)
   const token=headers.get('Authorization')?.match(/^Bearer ([A-Za-z0-9_.-]+)$/)?.[1]
   if(session&&!token)return new Response(null,{status:401})
-  const upstream=await fetch(backend+((session||service||meta||social||extra)?'/api/status':pathname),{method:session||meta||social||extra?'GET':request.method,headers,body:session||meta||social||extra?undefined:request.body,redirect:'manual'})
+  const inbox=pathname==='/api/leads'&&!!env.INBOX
+  const upstream=await fetch(backend+((inbox||session||service||meta||social||extra)?'/api/status':pathname),{method:inbox||session||meta||social||extra?'GET':request.method,headers,body:inbox||session||meta||social||extra?undefined:request.body,redirect:'manual'})
   if(pathname==='/api/chat'&&upstream.status===200&&upstream.headers.get('content-type')==='application/x-ndjson')return new Response(upstream.body,{headers:{'Content-Type':'application/x-ndjson','Cache-Control':'no-store, no-transform','X-Content-Type-Options':'nosniff'}})
   if(!upstream.headers.get('content-type')?.includes('application/json'))return Response.json({error:'Backend unavailable'},{status:502})
+  if(inbox){
+   if(!token||!upstream.ok||request.headers.get('X-DS')!=='1')return Response.json({error:'Sign in to DS first.'},{status:401})
+   return whatsapp(request,env,'leads')
+  }
   if(meta||service||social||extra){
    if(upstream.status>=500||upstream.status===429)return Response.json({error:'DS verification temporarily unavailable. Retry shortly.'},{status:upstream.status})
    if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})
+   if(meta==='verification')return whatsapp(request,env,'verification')
    if(extra)return integration(request,env,token,pathname==='/api/notify')
    if(social){
     const q=await request.clone().json().catch(()=>null)
@@ -213,10 +221,16 @@ async function handleMeta(action,req,env,session){
    }
    return r.json()
   }
-  if(['accounts','inbox','reply'].includes(action))return await desk(action,req,query,graph,reply,async id=>{
+  const claim=async id=>{
    const r=await fetch(backend+'/api/claim',{method:'POST',headers:{Origin:backend,Authorization:'Bearer '+session,'X-DS':'1','Content-Type':'application/json'},body:JSON.stringify({id}),redirect:'error'})
    return r.status===200&&(await r.json()).id===id
+  }
+  if(action==='advertising')return advertising(req,query,reply,claim,async(path,fields)=>{
+   const r=await fetch(graph+path,{...options,method:'POST',headers:{Authorization:'Bearer '+grant},body:new URLSearchParams(fields)})
+   if(!r.ok)throw Error()
+   return r.json()
   })
+  if(['accounts','inbox','reply'].includes(action))return await desk(action,req,query,graph,reply,claim)
   if(ads){
    function reason(e){
     const n=e.meta
@@ -236,7 +250,7 @@ async function handleMeta(action,req,env,session){
     for(const scope of ['ads_read','ads_management']){
      rows.push(scope+' · '+(!grants?'Unknown — permission list unavailable':grants.has(scope)?'Granted':'Missing — check App Dashboard → Marketing API and Facebook Login for Business → Configurations → Permissions. Reconnect Meta after changes.'))
     }
-    rows.push('Reporting only. DS never changes campaigns or budgets.')
+    rows.push('Reports cover the last seven days.')
     let accounts
     try{accounts=(await query('me/adaccounts?fields=id,name,currency&limit=25')).data}
     catch(e){return reply({rows:[...rows,reason(e),'Business Settings → Ad accounts → assign View performance to the connected identity. Check the app role for Standard Access.']})}

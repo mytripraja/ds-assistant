@@ -309,7 +309,7 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
  })
  async function businessRequest(path,body){
   if(['services/WhatsApp','services/AdsCheck'].includes(path))return api(path)
-  if(['meta/accounts','meta/inbox'].includes(path))return api(path,'POST',body||{})
+  if(['meta/accounts','meta/inbox','meta/advertising'].includes(path))return api(path,'POST',body||{})
   if(path==='leads'&&!body)return api(path)
   if(['leads','meta/reply'].includes(path)&&body?.approved===true)return api(path,'POST',body)
   const crm=data.filter(x=>x.kind==='CRM'||x.kind==='BusinessContact')

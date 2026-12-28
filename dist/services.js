@@ -68,7 +68,7 @@ function syncMetaChoice(checked){
 }
 function connections(){
  return opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label class=connectionChoice><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
- '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong><button type=button onclick="openDSBusiness()">Open DS Business ↗</button><a href="/desk/">Use the integrated inbox</a>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'</div><small id=metaInfo role=status>After connecting, check access for each service below.</small></section>'+
+ '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong><details><summary>WhatsApp webhook setup</summary><p>Callback URL · https://assistant.deepusiva.com/api/whatsapp/webhook</p><button type=button onclick="copyWebhookToken(this)">Copy private verification token</button><p>Paste only into the WhatsApp webhook settings for DeepuSiva Connect and subscribe to messages.</p></details><button type=button onclick="openDSBusiness()">Open DS Business ↗</button><a href="/desk/">Use the integrated inbox</a>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'</div><small id=metaInfo role=status>After connecting, check access for each service below.</small></section>'+
  '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Set META_APP_SECRET for business login. Select one Page linked to a professional Instagram account. Ad reports require ads_read.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
   const g=grants.get(name)
   const active=g?.until>Date.now()
@@ -884,3 +884,12 @@ function rememberFields(i,container){
 }
 
 function pushSchedule(tag){return DSRuntime.pushSchedule(tag)}
+
+async function copyWebhookToken(btn){
+ try{
+  const {verify}=await api('meta/verification','POST',{})
+  if(locked||!btn.isConnected||!verify)return
+  await navigator.clipboard.writeText(verify)
+  btn.textContent='Copied · paste into Meta Webhooks only'
+ }catch{btn.textContent='Copy failed · check DS sign-in and clipboard permission'}
+}

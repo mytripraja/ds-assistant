@@ -1,3 +1,4 @@
+import {advertising,whatsapp,banner} from './channels.js'
 import {crmView,resetCRM,isDemo} from './crm.js'
 import {api} from './link.js'
 const $=s=>document.querySelector(s),list=$('#list'),status=$('#status')
@@ -54,7 +55,7 @@ async function render(){
  const current=()=>rev===revision
  list.replaceChildren()
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+view))
- $('h1').textContent=({customers:'Customers',ads:'Meta Ads',whatsapp:'WhatsApp Business',inbox:selected?.label})[view]||'Accounts'
+ $('h1').textContent=({customers:'Customers',ads:'Meta Ads',whatsapp:'WhatsApp Business',inbox:selected?.label})[view]||'Social inbox'
  status.textContent='Checking access…'
  try{
   if(['home','reports','leads','contacts','companies','deals','activities'].includes(view))return await crmView(view,current)
@@ -91,14 +92,14 @@ async function render(){
   if(view==='ads'){
    const {rows}=await api('services/AdsCheck')
    if(!current())return
-   status.textContent='Read-only · Last 7 days. A missing ads_management permission alone does not prevent reporting with ads_read.'
-   for(const row of rows)card(row)
+   status.textContent='Account permissions and campaign delivery'
+   await advertising(rows,current)
   }else if(view==='whatsapp'){
-   const {leads,test}=await api('leads')
-   const profile=await api('services/WhatsApp').catch(()=>null)
+   const [inbox,profile]=await Promise.all([api('leads').catch(e=>({error:e.message})),api('services/WhatsApp').catch(()=>null)])
    if(!current())return
-   status.textContent=(test?'Test / Sandbox':'Live')+' · '+leads.length+' incoming messages · Confirm sends to the displayed number.'
-   card('Phone profile',profile?.rows?.[0]||'Profile unavailable. Verify the WhatsApp number in DS.')
+   const {leads=[],test,error}=inbox
+   status.textContent=error?'Inbox unavailable':leads.length?'Review incoming enquiries':'No webhook messages received yet'
+   whatsapp(profile,error,leads.length,test)
    for(const m of leads)message(m,{channel:'WhatsApp'},test)
    external(list,'a','Manage follow-ups in DS Leads ↗').href='https://assistant.deepusiva.com/#leads'
   }else if(view==='inbox'&&selected){
@@ -112,9 +113,9 @@ async function render(){
    if(!current())return
    status.textContent=accounts.length?(more?'First 25 Pages · ':'')+'Select an inbox. Only assets shared with this Meta login appear here.':'No Pages returned. Check Page assignments and pages_show_list.'
    for(const p of accounts){
-    const box=card(p.name||'Facebook Page','Page ID '+p.id)
+    const box=banner('BUSINESS PAGE',p.name||'Facebook Page','Page ID '+p.id)
     const ig=p.instagram
-    add(box,'small',ig?'Instagram · '+(ig.name?'@'+ig.name+' · ':'')+ig.id:p.unknown?'Instagram access could not be verified.':'No linked Instagram account visible.')
+    add(box,'small',ig?'Instagram · '+(ig.name?'@'+ig.name+' · ':'')+ig.id:p.unknown?'Instagram access unavailable. Check instagram_basic, instagram_manage_messages and the linked professional account.':'No linked Instagram account visible.')
     if(!p.available){add(box,'p','Page messaging access required.');continue}
     const bar=add(box,'div','')
     for(const channel of ig?['Facebook','Instagram']:['Facebook'])add(bar,'button',channel+' inbox',()=>{
