@@ -13,9 +13,10 @@ const env={BUCKET:{
  }
 }}
 function device(owner,base,chat=false){
- const context={crypto,Date,Uint8Array,TextEncoder,TextDecoder,atob,btoa,locked:false,location:{origin:'https://daybook-desk-4821.silkypaste1024.chatgpt.site'},localStorage:{syncMode:'yes'},data:[],document:{},window:{addEventListener(){}},clearTimeout(){},setTimeout(){},persist(){},syncMeals(){},page:'Chat',newRecords(){},URL,console,
+ const context={crypto,Date,Uint8Array,TextEncoder,TextDecoder,atob,btoa,locked:false,location:{origin:'https://daybook-desk-4821.silkypaste1024.chatgpt.site'},localStorage:{syncMode:'yes'},data:[],document:{},window:{addEventListener(){}},clearTimeout(){},setTimeout(){},persist(){},syncMeals(){},page:'Chat',URL,console,
  fetch:(path,opts)=>server.fetch(new Request('https://ds.test'+path,{...opts,headers:{...opts.headers,'oai-authenticated-user-id':owner,'Origin':'https://ds.test'}}),env)}
  if(chat)Object.assign(context,{turns:[],listener:null,chatBusy:false,page:'Today',render(){},location:{...context.location,hostname:'assistant.deepusiva.com'}})
+ const transfer=fs.readFileSync('dist/connect.js','utf8');vm.runInNewContext(transfer.slice(transfer.indexOf('function newRecords'),transfer.indexOf('async function mergeDevice')),context)
  vm.runInNewContext(fs.readFileSync('dist/cloud.js','utf8')+';globalThis.state=()=>cloudStatus;',context)
  context.openSnapshot([],base)
  return context
@@ -60,3 +61,20 @@ for(const d of [a,b]){
 b.turns=[];await b.syncNow();await a.syncNow()
 assert.equal(a.turns.length,0)
 console.log('Encrypted chat edits, message merge, slots and tombstones passed')
+
+const source=device('month',base),target=device('month',base)
+const renewal={id:crypto.randomUUID(),kind:'Task',title:'Renew example.org',date:'',workMonth:'2027-01',section:'Domains'}
+source.data.push(renewal)
+await source.syncNow()
+await target.syncNow()
+assert.equal(target.data[0]?.workMonth,'2027-01')
+assert.equal(target.data[0].date,'')
+target.data[0].date='2027-01-12'
+await target.syncNow()
+await source.syncNow()
+assert.equal(source.data[0].date,'2027-01-12')
+console.log('Month-only renewal and subsequent date edit synced')
+assert.throws(()=>source.validateVaultRows([{...renewal,title:'private',extra:{bad:true}}]),/record #1 · unsupported nested field/)
+assert.throws(()=>source.validateVaultRows([{...renewal,id:'bad'}]),/invalid ID/)
+assert.throws(()=>source.validateVaultRows([{...renewal,date:'undecided'}]),/invalid date/)
+assert.throws(()=>source.validateVaultRows([{...renewal,audio:'local'}]),/device-only/)

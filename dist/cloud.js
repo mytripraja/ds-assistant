@@ -124,10 +124,17 @@ async function encryptCloud(k,salt,v){
  const out=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,new TextEncoder().encode(JSON.stringify(v)))
  return {salt:b64(salt),iv:b64(iv),cipher:b64(new Uint8Array(out))}
 }
+function validateVaultRows(rows){
+ try{newRecords([],rows)}
+ catch(e){
+  if(/^Invalid encrypted record #/.test(e.message))throw e
+  throw Error('Invalid encrypted record list. Keep a backup and check the originating device.')
+ }
+}
 async function decryptCloud(k,p){
  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(p.iv)},k,un64(p.cipher))
  const v=JSON.parse(new TextDecoder().decode(plain))
- try{newRecords([],v.records)}catch{throw Error('Invalid encrypted record format. Keep a backup and check the originating device.')}
+ validateVaultRows(v.records)
  return v
 }
 let syncDetail=''
@@ -219,6 +226,8 @@ async function syncNow(){
    const before=JSON.stringify(wireRecords())
    let tag=etag
    if(needsUpload){
+    step='Validate records before upload'
+    validateVaultRows(JSON.parse(JSON.stringify(combined.records)))
     const encrypted=await encryptCloud(k,salt,combined)
     if(!valid()||before!==JSON.stringify(wireRecords()))return
     step='Upload vault'
