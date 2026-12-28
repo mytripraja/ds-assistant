@@ -283,7 +283,7 @@ async function startHandsFree(repeat=false){
      spokenChoice(words,ticket)
      if(active())arm()
     })
-    set('ready','Say Confirm, Yes, Edit or Cancel…')
+    set('ready',ticket.timeOnly?'Say a time with AM or PM…':'Say Confirm, Yes, Edit or Cancel…')
     setTimeout(()=>{if(active()&&decoder===quick){voiceMode.ticket=null;arm()}},Math.max(0,ticket.until-performance.now()))
    }
   }
@@ -723,6 +723,8 @@ async function confirmAction(i){
 
 function explicitDraft(text){
  const s=text.trim().replace(/^(?:hey ds|hi|hello)[, ]+/i,'').replace(/^(?:please )?(?:(?:can|could|would) you )?(?:please )?/i,'')
+ const datedTask=s.match(/^my task (?:at |for )?(today|tomorrow)[, .]+i (?:want|need) to (.+)$/i)
+ if(datedTask)return explicitDraft('Remind me to '+datedTask[2].replace(/[.!]+$/,'')+' '+datedTask[1])
  const note=s.match(/^(?:(?:add|create|write|take|make|save|keep|set|schedule) (?:a |an |this |my )?(?:new )?(?:in (?:my )?)?)?(?:(temporary|temp|permanent) )?(?:notes?|notepad|memo|remember that)\b(?: (?:in (?:my )?(?:notes|notepad)|that|to))?[: ,\-]*(.*)$/i)
  // Fast path uses the same proposal builder as the provider tools.
  const draft=(kind,title,date,time='',calendar=false)=>{

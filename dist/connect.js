@@ -165,6 +165,34 @@ function chatPrompt(history){
  return '<|im_start|>system\nYou are DS. Give short, useful answers. Ask for missing details. Never claim to perform actions. You have no access to accounts, devices or live information.<|im_end|>\n'+buf+'<|im_start|>assistant\n<think>\n\n</think>\n\n'
 }
 let chatDraft=null
+function replyTime(text){
+ const s=text.trim().toLowerCase().replace(/\b([ap])\s*\.?\s*m\b\.?/g,'$1m').replace(/[,.!]+/g,' ').replace(/\s+/g,' ').trim()
+ if(!/^(?:hey ds )?(?:(?:the )?time (?:is |was )?|(?:set|make|change) (?:it |the time )?(?:to )?)?(?:(?:today|tomorrow) )?(?:at |for )?(?:\d{1,2}(?::\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) ?[ap]m(?: (?:today|tomorrow))?$/.test(s))return
+ const when=readWhen(s)
+ if(when.time)return when
+}
+function needsTaskTime(a){
+ return a?.state==='draft'&&['Task','Event'].includes(a.record?.kind)&&a.record.date&&!a.record.time
+}
+function applyTimeReply(text){
+ const when=replyTime(text)
+ if(!when)return false
+ const t=turns.at(-1),a=t?.action
+ if(a?.state!=='draft'||!['Task','Event'].includes(a.record.kind)||turns.at(-2)?.action?.state==='draft')return false
+ const r=a.record
+ const fields=$('[data-action="'+(turns.length-1)+'"]')?.querySelectorAll('input')
+ const title=fields?.[0]?.value.trim()??r.title
+ const date=when.date||fields?.[1]?.value||r.date
+ if(!title||!date||r.exactDate&&date!==r.date)return false
+ Object.assign(r,{title,date,time:when.time})
+ a.editing=false;a.error=''
+ delete t.action
+ const label=date===offsetDate(day,1)?'tomorrow':date===day?'today':workLabel(date)
+ const time=new Date(date+'T'+r.time).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
+ turns.push({role:'user',content:text},{role:'assistant',action:a,content:title+' '+label+' at '+time+'. Should I confirm this?'})
+ updateChat()
+ return true
+}
 async function askBrain(spoken=false,voiceOnly=false){
  if(locked||chatBusy)return
  endTalk()
@@ -172,6 +200,7 @@ async function askBrain(spoken=false,voiceOnly=false){
  const s=$('#chatInput').value.trim()
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
+ if(cloudMode&&applyTimeReply(s))return
  if(cloudMode&&typeof businessCommand==='function'&&businessCommand(s))return
  if(cloudMode&&requestService(s))return
  turns.push({role:'user',content:s})
@@ -180,7 +209,7 @@ async function askBrain(spoken=false,voiceOnly=false){
  const direct=cloudMode&&explicitDraft(input.replace(/^(?:can|could|would) you (?:please )?(?=(?:add|create|set|schedule|remind)\b)/i,''))
  if(direct){
   for(const action of [direct].flat()){
-   const content=action.calendar?'Review your Google Calendar event.':action.record.kind==='Task'?'Review your task.':'Review your '+recordLabel(action.record)+'.'
+   const content=needsTaskTime(action)?'What time should I remind you?':action.calendar?'Review your Google Calendar event.':action.record.kind==='Task'?'Review your task.':'Review your '+recordLabel(action.record)+'.'
    turns.push({role:'assistant',content,action})
   }
   updateChat()

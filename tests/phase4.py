@@ -57,7 +57,7 @@ with sync_playwright() as p:
  def groq(r):
   assert 'Testword' in r.request.headers['x-ds-vocabulary']
   uploads.append(1)
-  if len(uploads)==1:return r.fulfill(json={'text':'Add a task to visit Panchayat office tomorrow at 10 AM'})
+  if len(uploads)==1:return r.fulfill(json={'text':'Add a task to visit Panchayat office tomorrow'})
   r.fulfill(status=429,json={'error':'quota'})
  t.route('**/api/speech',groq)
  click('Hands-free mode')
@@ -78,6 +78,12 @@ with sync_playwright() as p:
  until("spoken.some(x=>x.includes('Panchayat'))")
  ready()
  assert len(uploads)==1 and t.evaluate("group('Task').length===0")
+ t.evaluate('last.onend()')
+ until('!!voiceMode.ticket')
+ assert t.evaluate("voiceMode.ticket.timeOnly")
+ t.evaluate("handlers.result({result:{text:'tomorrow ten p m'}})")
+ until("turns.at(-1).action?.record.time==='22:00'")
+ assert t.evaluate("group('Task').length===0")
  t.evaluate('last.onend()')
  until('!!voiceMode.ticket')
  t.evaluate("handlers.result({result:{text:'yes please'}})")

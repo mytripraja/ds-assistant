@@ -74,6 +74,7 @@ function cardInfo(t){
  }
  if(a?.state==='draft'){
   const r=a.record
+  if(typeof needsTaskTime==='function'&&needsTaskTime(a))return [cleanSpeech(r.title)+'. What time should I remind you?',false,true]
   if(a.editing)return ['Review the task details on screen and complete any missing fields.',false]
   const when=r.date===offsetDate(day,1)?'tomorrow':r.date===day?'today':r.date
   const time=r.time?new Date(r.date+'T'+r.time).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):''
@@ -85,8 +86,8 @@ function readCard(t){
  if(!info||!autoRead||page!=='Chat'||locked)return
  const snapshot=JSON.stringify(t.business||t.action),thread=threadId
  sayDS(info[0]+(info[1]?' Should I confirm or edit?':''),()=>{
-  if(!info[1]||!voiceMode.on||t!==turns.at(-1)||thread!==threadId)return
-  const ticket={t,snapshot,thread,until:performance.now()+7000}
+  if((!info[1]&&!info[2])||!voiceMode.on||t!==turns.at(-1)||thread!==threadId)return
+  const ticket={timeOnly:!!info[2],t,snapshot,thread,until:performance.now()+7000}
   voiceMode.ticket=ticket
   listener?.choices?.(ticket)
  })
@@ -95,7 +96,12 @@ function spokenChoice(answer,ticket){
  if(!ticket||ticket!==voiceMode.ticket)return
  voiceMode.ticket=null
  const {t,snapshot,thread,until}=ticket
- if(!voiceMode.on||voiceMode.playing||performance.now()>until||locked||document.hidden||page!=='Chat'||chatBusy||thread!==threadId||t!==turns.at(-1)||snapshot!==JSON.stringify(t.business||t.action)||!cardInfo(t)?.[1])return
+ if(!voiceMode.on||voiceMode.playing||performance.now()>until||locked||document.hidden||page!=='Chat'||chatBusy||thread!==threadId||t!==turns.at(-1)||snapshot!==JSON.stringify(t.business||t.action))return
+ if(ticket.timeOnly){
+  if(cardInfo(t)?.[2]&&!$('#chatInput').value.trim())applyTimeReply(answer)
+  return
+ }
+ if(!cardInfo(t)?.[1])return
  const command=({yes:'Confirm',confirm:'Confirm',cancel:'Cancel',edit:'Edit'})[answer.trim().toLowerCase()]
  const card=$('#history article:last-child .actionCard')
  if(!command||!card||card.querySelector('input,textarea,select')||$('#chatInput').value.trim())return

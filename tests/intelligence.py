@@ -61,6 +61,16 @@ with sync_playwright() as p:
  cards.first.get_by_text('Confirm',exact=True).click()
  cards.first.get_by_text('Cancel',exact=True).click()
  assert t.evaluate("group('Memo').length===1&&!group('Event').length")
+ chat('My task at tomorrow I want to go to Karnataka Bank.','What time should I remind you?')
+ assert cards.count()==1 and t.evaluate("group('Task').length")==2
+ chat('The time was 10 p.m.','10:00 PM')
+ assert cards.count()==1 and t.evaluate("turns.at(-1).action.record.time")=='22:00'
+ assert t.evaluate("group('Task').length")==2
+ chat('tomorrow 10 pm','10:00 PM')
+ assert cards.count()==1
+ cards.first.get_by_text('Confirm',exact=True).click()
+ assert t.evaluate("group('Task').filter(r=>r.title.includes('Karnataka Bank')&&r.time==='22:00'&&r.date===offsetDate(day,1)).length")==1
+ print('Karnataka Bank follow-up time and single save passed')
  assert not errors,errors
  print('Capability question, tomorrow lookup, two separate approvals, local tool follow-up and proposal cards passed')
  b.close()

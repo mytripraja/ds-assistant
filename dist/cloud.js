@@ -336,7 +336,7 @@ async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false)
   const writes=[...initial,...(reads.length?a.calls||[]:[])].filter(c=>c.name!=='get_records')
   if(writes.length&&!readOnly){
    const cards=writes.slice(0,12).map(c=>proposal(c,question))
-   for(const action of cards)turns.push({role:'assistant',content:'Please review and confirm.',action})
+   for(const action of cards)turns.push({role:'assistant',content:needsTaskTime(action)?'What time should I remind you?':'Please review and confirm.',action})
    return
   }
   if(writes.length||a.calls?.length||/\b(?:I(?: have|’ve|'ve)? |successfully |already )(?:saved|scheduled|sent|created|added|updated|booked)\b/i.test(a.answer||''))a={answer:'No changes were made. Please specify the item and date.'}
