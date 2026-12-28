@@ -255,7 +255,7 @@ async function syncNow(){
   return true
  }catch(e){
   if(valid())diagnostic(step,e)
-  if(valid())statusText(e.name==='OperationError'?'Passphrases differ · sync paused':e.status===409?'Retrying changes…':e.status===401?'Sign in again':e.status?'Sync error · '+e.message:'Sync incomplete · open Devices')
+  if(valid())statusText(e.name==='OperationError'?'Passphrases differ · sync paused':e.status===409?'Retrying changes…':e.status===401?'Sign in again':e.status?'Sync error · '+e.message:'Sync incomplete · '+step+' · open Devices')
  }finally{syncBusy=false;if(valid())planSync(syncDetail?15000:savedClocks===JSON.stringify(clocks)?30000:1800)}
 }
 function cloudPanel(){
@@ -270,21 +270,19 @@ function cloudSwitch(){
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
 async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false){
  const question=message,activeThread=threadId,include=!voiceOnly&&!!$('#includeReply')?.checked
- const context=include?currentRecords():[]
+ const context=include?currentRecords(question):[]
  const readOnly=!allowProposals(question)
  const preview=context.length?'\n\nSaved DS records: '+JSON.stringify(context):''
  if(include){
   const facts=relevantMemory(message,/\b(my|me today|agenda|priorities|schedule|context|routines?|tasks?|plans?|reminders?|upcoming|deadlines?|saved|today|tomorrow)\b/i.test(message))
   if(facts&&new TextEncoder().encode(facts+message).length<=1150)message=facts+message
-  let history=''
-  for(let i=turns.length-2;i>=1&&i>=turns.length-6;i-=2){
-   const reply=turns[i],question=turns[i-1]
-   if(reply.source!==selected||question.role!=='user')break
-   const pair='You: '+question.content+'\nDS: '+reply.content+'\n'
-   if(new TextEncoder().encode(pair+history+message).length>1150)break
-   history=pair+history
-  }
-  if(history)message=history+'Follow-up: '+message
+  const history=recentDS(question,turns,selected)
+  const guide=dsGuidance(question)
+  const fits=s=>new TextEncoder().encode(s).length<=1150
+  const prefix=history?history+'Follow-up: ':''
+  if(fits(guide+prefix+message))message=guide+prefix+message
+  else if(fits(guide+prefix+question))message=guide+prefix+question
+  else if(fits(prefix+question))message=prefix+question
  }
  let ready=edgeHost&&googleOK
  if(!ready){
@@ -507,18 +505,52 @@ function compactRecords(rows,limit=2800){
  }
  return out
 }
-function currentRecords(){
+function topicRows(question,rows){
+ const ignored=new Set('what about your know which where when does have tell that this from with show tasks task reminders reminder tomorrow today please more'.split(' '))
+ const words=[...new Set(question.toLowerCase().match(/[a-z0-9]{3,}/g)||[])].filter(w=>!ignored.has(w))
+ return rows.map(row=>{
+  const title=row.title.toLowerCase().match(/[a-z0-9]+/g)||[]
+  const score=words.reduce((n,w)=>n+(title.includes(w)?3:row.module.replace(/s$/,'')===w.replace(/s$/,'')?1:0),0)
+  return {row,score}
+ }).filter(x=>x.score).sort((a,b)=>b.score-a.score).slice(0,6).map(x=>x.row)
+}
+function recentDS(question,history,selected){
+ const bytes=s=>new TextEncoder().encode(s).length
+ const brief=(s,n)=>String(s||'').replace(/\s+/g,' ').slice(0,n)
+ let summary=''
+ for(let i=history.length-2;i>=0&&i>=history.length-13;i--){
+  const t=history[i]
+  if(t.role!=='user')continue
+  const reply=history[i+1]
+  if(['Gemini','Groq'].includes(reply?.source)&&reply.source!==selected)break
+  const answer=reply?.role==='assistant'&&reply.source===selected&&!reply.action?brief(reply.content,155):''
+  const pair='You: '+brief(t.content,180)+'\n'+(answer?'DS (unverified): '+answer+'\n':'')
+  if(bytes(pair+summary+question)>850)break
+  summary=pair+summary
+ }
+ return summary
+}
+function dsGuidance(q){
+ if(/^(?:yes|ok|okay|sure|no|i want it|go ahead|tell me more)[.! ]*$/i.test(q.trim()))
+  return 'Resolve the short answer against the most recent question. If unclear, ask a specific clarification. Never infer identity or claim an action succeeded. '
+ if(/\b(?:what (?:do )?you know|who (?:am i|is)|tell me about|my profile|about me)\b/i.test(q))
+  return 'Distinguish configured businesses, user statements and matching saved records. Do not infer full names or ownership from earlier AI replies. Summarize relevant projects and dated work with sources. If identity is unclear ask who the person is. '
+ return ''
+}
+function currentRecords(question=""){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date())
  const tomorrow=offsetDate(today,1)
  const buckets={}
- for(const row of dsRecords()){
+ const rows=dsRecords()
+ for(const row of rows){
   if(['tasks','planner'].includes(row.module)&&row.date!==today&&row.date!==tomorrow)continue
   if(!['notes','routines'].includes(row.module)&&row.date&&row.date<today)continue
   if(!Object.hasOwn(dsModules,row.module)&&row.module!=='routines')continue
   ;(buckets[row.module]??=[]).push(row)
  }
  const groups=Object.values(buckets).map(items=>items.sort((a,b)=>(a.module==='notes'?-1:1)*String(a.date).localeCompare(String(b.date))))
- return compactRecords([0,1,2,3].flatMap(i=>groups.map(group=>group[i]).filter(Boolean)))
+ const usual=[0,1,2,3].flatMap(i=>groups.map(group=>group[i]).filter(Boolean))
+ return compactRecords([...new Set([...topicRows(question,rows),...usual])])
 }
 function proposal({name,args:p},message){
  const memo=name==='propose_note',event=name==='propose_planner_event'
