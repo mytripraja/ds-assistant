@@ -68,7 +68,7 @@ function syncMetaChoice(checked){
 }
 function connections(){
  return opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label class=connectionChoice><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
- '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'</div><small id=metaInfo role=status>After connecting, check access for each service below.</small></section>'+
+ '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong><a href="/desk/">Open DS Business · View accounts and inboxes</a>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'</div><small id=metaInfo role=status>After connecting, check access for each service below.</small></section>'+
  '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Set META_APP_SECRET for business login. Select one Page linked to a professional Instagram account. Ad reports require ads_read.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
   const g=grants.get(name)
   const active=g?.until>Date.now()
@@ -147,9 +147,12 @@ async function useService(name){
  if(type!=='server'&&!(g?.until>Date.now()))return connectGoogle(name,out)
  out.textContent='Checking…'
  try{
-  const rows=type==='server'?(await api('services/'+name)).rows:await googleRows(name,g.token)
+  const result=type==='server'?await api('services/'+name):null
+  const rows=result?result.rows:await googleRows(name,g.token)
   if(locked||!out.isConnected)return
-  out.textContent=rows.length?'':'Connected · No matching items'
+  out.textContent=result?.account||''
+  if(!rows.length&&!result?.account?.startsWith('Multiple Pages'))out.textContent+=['Facebook','Instagram'].includes(name)?' · Meta returned no recent conversations for this Page.':'Connected · No matching items'
+  if(['Facebook','Instagram','MetaAds'].includes(name))out.insertAdjacentHTML('beforeend','<div><a href="/desk/">View accounts in DS Business</a></div>')
   for(const entry of rows){
    const row=typeof entry==='string'?entry:[entry.sender,entry.text].filter(Boolean).join(' · ')
    if(name==='Gmail'){
@@ -177,6 +180,9 @@ async function useService(name){
    disconnectPreview(name);render();$('#result'+name).textContent=err.message;return
   }
   out.textContent=err.message
+  if(name==='MetaAds'&&err.message.includes('Ad account list')){
+   out.innerHTML='Meta denied or could not load the account list. <a href="/desk/#ads">Check permissions in DS Business</a><details><summary>Technical details</summary>'+esc(err.message)+'</details>'
+  }
   if(err.status===403&&['Facebook','Instagram','MetaAds'].includes(name)){
    const missing=err.message.includes('No saved Meta access')
    out.innerHTML='<div class=metaPrompt><strong>'+esc(missing?'Connect Meta to use '+name:err.message.split(' · ').slice(2).join(' · ')||err.message)+'</strong>'+metaPreference()+'<div><button type=button>Connect Meta</button></div><small role=status></small><details><summary>Technical details</summary>'+esc(err.message)+'</details></div>'

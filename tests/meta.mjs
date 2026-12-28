@@ -65,3 +65,35 @@ const brief=await call('meta/finish',cookie(start),body)
 assert.match(brief.headers.getSetCookie().at(-1),/Max-Age=1800/)
 assert.equal(exchanges,1)
 console.log('Meta exchange, expiry, browser verification and isolation passed')
+
+let sent=0,claimed=false,latest='m1'
+global.fetch=async(url,o)=>{
+ if(url.endsWith('/api/status'))return Response.json({})
+ if(url.endsWith('/api/claim')){
+  if(claimed)return Response.json({},{status:409})
+  claimed=true
+  return Response.json(JSON.parse(o.body))
+ }
+ if(url.includes('me/accounts?'))return Response.json({data:[{name:'First',id:'1',access_token:'token1'},{name:'Next',id:'2',access_token:'token2'}]})
+ if(url.includes('instagram_business_account'))return Response.json({instagram_business_account:{id:'99',username:'test'}})
+ assert.equal(o.headers.Authorization,'Bearer token2')
+ if(url.includes('/2/conversations?'))return Response.json({data:[{messages:{data:[{id:latest,from:{id:'5'},created_time:new Date().toISOString(),message:'hello'}]}}]})
+ assert.ok(url.endsWith('/2/messages'))
+ sent++
+ return Response.json({message_id:'ok',recipient_id:'5'})
+}
+const assets=await (await call('meta/accounts',cookie(grant))).json()
+assert.equal(assets.accounts.length,2)
+assert(!JSON.stringify(assets).includes('token'))
+const draft={channel:'Instagram',page:'2',instagram:'99',id:'m1',to:'5',operation:crypto.randomUUID(),text:'Hello'}
+const send=()=>call('meta/reply',cookie(grant),draft)
+assert.equal((await send()).status,409)
+draft.approved=true
+latest='m2'
+assert.equal((await send()).status,409)
+assert.equal(sent,0)
+latest='m1'
+assert.deepEqual(await (await send()).json(),{id:'ok'})
+assert.equal((await send()).status,409)
+assert.equal(sent,1)
+console.log('Sandbox accounts, recipient validation, stale replies, confirmation and duplicate protection passed')

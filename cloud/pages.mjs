@@ -1,3 +1,4 @@
+import {desk} from './desk.mjs'
 import {limiter} from '../workers/api/routes/limits.mjs'
 const limit=limiter()
 // Pages advanced mode. Only forward DS API calls to the deployed Worker.
@@ -13,7 +14,7 @@ export default {
   }
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
-  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect|verify)$/)?.[1]
+  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect|verify|accounts|inbox|reply)$/)?.[1]
   if(pathname==='/api/health'&&request.method==='GET')return health()
   const extra=['/api/metric','/api/notify'].includes(pathname)
   const routes={'/api/leads':['GET','POST'],'/api/claim':['POST'],'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
@@ -107,7 +108,7 @@ async function servicePreview(name,env){
   if(wa&&!v?.display_phone_number)return reply({error:'WhatsApp returned no phone number. Check phone profile access.'},502)
   const rows=notion?v.results.map(x=>Object.values(x.properties).find(f=>f.type==='title')?.title.map(a=>a.plain_text).join('')||'Untitled page'):
    wa?[[v.verified_name,v.display_phone_number].filter(Boolean).join(' · ')]:v.data.map(x=>x.updated_time+' · '+(x.messages?.data?.[0]?.message||'No text preview'))
-  return reply({rows})
+  return reply({rows,...(!wa&&!notion?{account:(env.META_PAGE_NAME||"Page")+" · "+id}:{})})
  }catch{return reply({error:wa?'DS could not reach the WhatsApp phone profile API. Retry shortly.':'Provider unavailable. Check the integration permissions and credentials.'},502)}
 }
 
@@ -212,6 +213,10 @@ async function handleMeta(action,req,env,session){
    }
    return r.json()
   }
+  if(['accounts','inbox','reply'].includes(action))return await desk(action,req,query,graph,reply,async id=>{
+   const r=await fetch(backend+'/api/claim',{method:'POST',headers:{Origin:backend,Authorization:'Bearer '+session,'X-DS':'1','Content-Type':'application/json'},body:JSON.stringify({id}),redirect:'error'})
+   return r.status===200&&(await r.json()).id===id
+  })
   if(ads){
    function reason(e){
     const n=e.meta
@@ -238,6 +243,7 @@ async function handleMeta(action,req,env,session){
     if(!accounts?.length)return reply({rows:[...rows,'No ad account visible. Share the account in Business Settings and reconnect.']})
     await Promise.all(accounts.slice(0,5).map(async account=>{
      if(!/^act_\d+$/.test(account.id))return
+     rows.push(account.name+' · '+account.id)
      try{
       const result=await query(account.id+'/insights?level=campaign&date_preset=last_7d&fields=campaign_name,spend,clicks,impressions,actions&limit=50')
       if(!Array.isArray(result.data))throw Error()
@@ -270,10 +276,11 @@ async function handleMeta(action,req,env,session){
    }))
    return reply({rows})
   }
-  const pages=await query('me/accounts?fields=id,access_token&limit=100')
+  const pages=await query('me/accounts?fields=id,name,access_token&limit=100')
   const page=env.META_PAGE_ID?pages.data.find(p=>p.id===env.META_PAGE_ID):pages.data.length===1&&!pages.paging?.next?pages.data[0]:null
-  if(!page?.access_token)return fail('Share one Facebook Page with messaging access or set META_PAGE_ID for a shared Page.')
-  return servicePreview(action,{META_PAGE_ID:page.id,META_PAGE_TOKEN:page.access_token})
+  if(!page&&pages.data.length>1)return reply({rows:[],account:'Multiple Pages shared. Choose one in DS Business.'})
+  if(!page?.access_token)return fail('No accessible Page. Check pages_show_list and the shared Page.')
+  return servicePreview(action,{META_PAGE_ID:page.id,META_PAGE_NAME:page.name,META_PAGE_TOKEN:page.access_token})
  }catch{return fail(action==='finish'?'DS could not finish the Meta login exchange. Return to Connections and start a fresh login.':ads?'Could not load Meta Ads. Retry shortly.':'Meta request failed. Check business permissions and reconnect.',502)}
 }
 
