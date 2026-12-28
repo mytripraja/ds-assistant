@@ -365,3 +365,14 @@ main .composeBar .chatTool{display:inline-flex;align-items:center;justify-conten
  main .chatDesk .composeBar select{width:66px}
  main .chatDesk .composeBar .chatTool{width:40px;min-width:40px}
 }
+
+main .connectionChoice{display:flex;align-items:flex-start;gap:10px;line-height:1.5;min-height:44px;padding:10px 0;cursor:pointer;font-size:15px}
+main .connectionChoice input[type=checkbox]{flex:0 0 20px;width:20px;min-width:0;height:20px;min-height:0;margin:2px 0 0;padding:0;accent-color:#208673}
+.metaPanel,.metaPrompt{display:grid;gap:6px;min-width:0}
+.metaPanel{border:1px solid var(--border);border-radius:18px;margin:18px 0;padding:18px}
+.metaPanel>div{display:flex;flex-wrap:wrap;gap:10px}
+main :is(.metaPanel,.metaPrompt)>div button:first-child{background:#98efdd;color:#102340;min-height:44px;margin:0}
+.metaPrompt{border-top:1px solid var(--border);padding-top:12px}
+.metaPrompt details{font-size:13px;color:var(--quiet);overflow-wrap:anywhere}
+.metaPrompt summary{cursor:pointer;padding:6px 0}
+.metaPrompt small:empty{display:none}

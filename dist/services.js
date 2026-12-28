@@ -59,9 +59,16 @@ function rememberPreviews(enable){
  }
 }
 let consentWindow
+function metaPreference(primary=false){
+ const checked=primary?localStorage.dsRememberMeta==='yes':$('#rememberMeta').checked
+ return '<label class=connectionChoice><input '+(primary?'id=rememberMeta ':'')+'data-meta-choice type=checkbox onchange="syncMetaChoice(this.checked)" '+(checked?'checked':'')+'>Keep Meta connected on this private device for up to 30 days if Meta allows it.</label>'
+}
+function syncMetaChoice(checked){
+ for(const input of document.querySelectorAll('[data-meta-choice]'))input.checked=checked
+}
 function connections(){
- return opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
- '<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'<p id=metaInfo role=status>Check each service after authorization. Meta may require reconnection.</p><label><input id=rememberMeta type=checkbox '+(localStorage.dsRememberMeta==='yes'?'checked':'')+'> Keep Meta connected on this private device for up to 30 days if Meta allows it.</label><p></p></div>'+
+ return opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label class=connectionChoice><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
+ '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('End Meta session','metaLogin(false)')+'</div><small id=metaInfo role=status>After connecting, check access for each service below.</small></section>'+
  '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Set META_APP_SECRET for business login. Select one Page linked to a professional Instagram account. Ad reports require ads_read.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
   const g=grants.get(name)
   const active=g?.until>Date.now()
@@ -171,15 +178,10 @@ async function useService(name){
   }
   out.textContent=err.message
   if(err.status===403&&['Facebook','Instagram','MetaAds'].includes(name)){
-   const login=document.createElement('button')
-   login.textContent='Meta connection settings'
-   login.onclick=()=>{
-    const option=$('#rememberMeta')
-    option.scrollIntoView({block:'center'})
-    option.focus()
-    $('#metaInfo').textContent='Choose how long to stay connected, then select Connect Meta above. A new DS sign-in can end Meta access.'
-   }
-   out.append(login)
+   const missing=err.message.includes('No saved Meta access')
+   out.innerHTML='<div class=metaPrompt><strong>'+esc(missing?'Connect Meta to use '+name:err.message.split(' · ').slice(2).join(' · ')||err.message)+'</strong>'+metaPreference()+'<div><button type=button>Connect Meta</button></div><small role=status></small><details><summary>Technical details</summary>'+esc(err.message)+'</details></div>'
+   const login=out.querySelector('button')
+   login.onclick=()=>metaLogin(true,out.querySelector('small'),login)
   }
  }
 }
@@ -220,18 +222,19 @@ function filterServices(value){
  }
 }
 
-async function metaLogin(connect){
- const info=document.getElementById('metaInfo')
+async function metaLogin(connect,info=document.getElementById('metaInfo'),trigger){
+ const remember=!!$('#rememberMeta')?.checked
+ if(trigger)trigger.disabled=true
  info.textContent=connect?'Opening Meta…':'Ending session…'
  try{
-  const result=await api('meta/'+(connect?'start':'disconnect'),'POST',{remember:!!$('#rememberMeta')?.checked})
+  const result=await api('meta/'+(connect?'start':'disconnect'),'POST',{remember})
   if(connect){
-   localStorage.dsRememberMeta=$('#rememberMeta')?.checked?'yes':'no'
+   localStorage.dsRememberMeta=remember?'yes':'no'
    location.assign(result.url)
   }
   else {document.querySelectorAll('#serviceGrid [id]').forEach(el=>{if(/^result(Instagram|Facebook|MetaAds)$/.test(el.id))el.textContent=''})
-   localStorage.removeItem('dsRememberMeta');$('#rememberMeta').checked=false;info.textContent='Meta login session ended.'}
- }catch(e){info.textContent=e.message}
+   localStorage.removeItem('dsRememberMeta');syncMetaChoice(false);info.textContent='Meta login session ended.'}
+ }catch(e){info.textContent=e.message;if(trigger)trigger.disabled=false}
 }
 
 // Only explicit draft commands can leave voice Q&A. Writes require a click.
