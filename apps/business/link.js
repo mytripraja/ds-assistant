@@ -1,0 +1,59 @@
+const origin='https://assistant.deepusiva.com'
+let peer=window.opener,port,timer,timeout
+const pending=new Map()
+const connect=document.querySelector('#connect')
+function disconnect(text){
+ clearInterval(timer);timer=null;clearTimeout(timeout)
+ port?.postMessage({path:'close'});port?.close();port=null
+ for(const x of pending.values())x.reject(Error('Connection closed'))
+ pending.clear()
+ connect.textContent='Connect DS Assistant'
+ document.querySelector('#start').hidden=false
+ document.querySelector('#list').replaceChildren()
+ document.querySelector('#status').textContent=text
+ document.querySelector('h1').textContent='DS Business'
+ window.dispatchEvent(new Event('disconnected'))
+}
+function request(){
+ clearInterval(timer);timer=null;clearTimeout(timeout)
+ if(!peer)return
+ document.querySelector('#status').textContent='Unlock DS Assistant and approve access in its window. Keep that window open.'
+ timer=setInterval(()=>peer.postMessage('ds-business-request',origin),900)
+ timeout=setTimeout(()=>disconnect('Connection timed out. Sign in to DS Assistant and try again.'),120000)
+}
+connect.onclick=()=>{
+ if(port)return disconnect('Disconnected.')
+ if(!peer||peer.closed)peer=window.open(origin+'/#connections','_blank')
+ if(!peer)return disconnect('Allow pop-ups to connect DS Assistant.')
+ request()
+}
+window.addEventListener('message',e=>{
+ if(!timer||e.origin!==origin||e.source!==peer||port)return
+ if(e.data==='ds-business-denied')return disconnect('Access declined.')
+ if(e.data!=='ds-business-linked'||!e.ports[0])return
+ clearInterval(timer);timer=null;clearTimeout(timeout)
+ port=e.ports[0]
+ port.onmessage=({data})=>{
+  if(data.closed)return disconnect('DS Assistant locked or closed. Connect again.')
+  const x=pending.get(data.id)
+  if(!x)return
+  pending.delete(data.id)
+  if(data.error)x.reject(Error(data.error))
+  else x.resolve(data.result)
+ }
+ connect.textContent='Disconnect'
+ document.querySelector('#start').hidden=true
+ timer=setInterval(()=>{if(peer.closed)disconnect('DS Assistant closed.')},1500)
+ window.dispatchEvent(new Event('linked'))
+})
+window.addEventListener('pagehide',()=>disconnect('Disconnected.'))
+export function api(path,body){
+ if(!port)return Promise.reject(Error('Connect DS Assistant to load your private workspace.'))
+ const id=crypto.randomUUID()
+ return new Promise((resolve,reject)=>{
+  pending.set(id,{resolve,reject})
+  port.postMessage({id,path,body})
+  setTimeout(()=>{if(pending.delete(id))reject(Error('No response. Check DS Assistant before retrying.'))},45000)
+ })
+}
+if(peer)request()

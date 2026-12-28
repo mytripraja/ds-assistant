@@ -275,3 +275,63 @@ function dueReports(){
  }
  if(changed){persist();if(page==='Reports')render()}
 }
+
+// A private channel to the approved production business tab only.
+if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.deepusiva.com'){
+ const businessOrigins=['https://deepusiva-business.pages.dev','https://business.deepusiva.com']
+ let peer,link,asking=false
+ window.openDSBusiness=()=>{
+  peer=window.open(businessOrigins[0]+'/','_blank')
+  if(!peer)$('#metaInfo').textContent='Allow pop-ups for DS Business.'
+ }
+ const stop=()=>{link?.postMessage({closed:true});link?.close();link=null}
+ window.addEventListener('pagehide',stop)
+ window.addEventListener('message',async e=>{
+  if(!businessOrigins.includes(e.origin)||e.data!=='ds-business-request'||!e.source||asking)return
+  if(e.source!==peer&&e.source!==window.opener)return
+  if(locked||!googleOK)return
+  asking=true
+  const approved=await DSRuntime.review('Allow '+e.origin+' to view shared inboxes and ad reports, manage business contacts and request replies until DS locks? Each send still requires your confirmation.')
+  asking=false
+  if(!approved||locked||!googleOK){e.source.postMessage('ds-business-denied',e.origin);return}
+  stop()
+  const channel=new MessageChannel(),port=channel.port1
+  link=port
+  port.onmessage=async({data:q})=>{
+   if(link!==port||locked||!googleOK||e.source.closed){port.close();return}
+   if(q.path==='close'){stop();return}
+   try{
+    const result=await businessRequest(q.path,q.body)
+    if(!locked&&googleOK&&port===link)port.postMessage({id:q.id,result})
+   }catch(err){port.postMessage({id:q.id,error:err.message})}
+  }
+  e.source.postMessage('ds-business-linked',e.origin,[channel.port2])
+ })
+ async function businessRequest(path,body){
+  if(['services/WhatsApp','services/AdsCheck'].includes(path))return api(path)
+  if(['meta/accounts','meta/inbox'].includes(path))return api(path,'POST',body||{})
+  if(path==='leads'&&!body)return api(path)
+  if(['leads','meta/reply'].includes(path)&&body?.approved===true)return api(path,'POST',body)
+  const all=data.filter(x=>x.kind==='BusinessContact')
+  if(path==='contacts')return all.map(({id,title,stage,channel,account,contact,note})=>({id,title,stage,channel,account,contact,note}))
+  const found=all.find(x=>x.id===body?.id)
+  if(path==='follow'&&found){
+   if(chatBusy)throw Error('Finish the current DS chat first.')
+   reviewWork('Tasks',{title:'Follow up with '+found.title,leadId:found.id})
+   return true
+  }
+  if(path!=='contact'||!['New','Contacted','Qualified','Won','Lost'].includes(body?.stage))throw Error('Unknown business request.')
+  const clean=v=>String(v||'').trim().slice(0,180)
+  const title=clean(body.title),account=clean(body.account),channel=clean(body.channel),contact=clean(body.contact)
+  if(!title||!contact||!['WhatsApp','Instagram','Facebook','Manual'].includes(channel))throw Error('Enter a name and contact.')
+  if(body.id&&!found)throw Error('Refresh contacts before editing.')
+  if(all.some(x=>x.id!==found?.id&&x.channel===channel&&x.account===account&&x.contact===contact))throw Error('Already in Customers. Open that record to edit it.')
+  const row={kind:'BusinessContact',id:found?.id||crypto.randomUUID(),date:day,title,account,channel,contact,stage:body.stage,note:clean(body.note)}
+  validateVaultRows([row])
+  if(found)data[data.indexOf(found)]=row
+  else data.unshift(row)
+  save()
+  if(await queue===false)throw Error('Local save failed. Check DS Devices.')
+  return row.id
+ }
+}
