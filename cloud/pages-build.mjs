@@ -1,5 +1,6 @@
 import './prepare.mjs'
-import {cp,copyFile,writeFile} from 'node:fs/promises'
+import {cp,writeFile} from 'node:fs/promises'
 await cp('.web','.pages',{recursive:true})
-await copyFile('cloud/pages.mjs','.pages/_worker.js')
+import {build} from 'esbuild'
+await build({entryPoints:['cloud/pages.mjs'],bundle:true,format:'esm',outfile:'.pages/_worker.js'})
 await writeFile('.pages/_routes.json',JSON.stringify({version:1,include:['/api/*'],exclude:[]}))

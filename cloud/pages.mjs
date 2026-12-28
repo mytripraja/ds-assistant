@@ -1,7 +1,11 @@
+import {limiter} from '../workers/api/routes/limits.mjs'
+const limit=limiter()
 // Pages advanced mode. Only forward DS API calls to the deployed Worker.
 const backend='https://ds-assistant.mytripraja.workers.dev'
 export default {
  async fetch(request,env){
+  const limited=limit(request)
+  if(limited)return limited
   const {pathname,origin}=new URL(request.url)
   if(pathname==='/api/whatsapp/webhook'&&['GET','POST'].includes(request.method)){
    const result=await fetch(backend+pathname+new URL(request.url).search,{method:request.method,headers:{'x-hub-signature-256':request.headers.get('x-hub-signature-256')||''},body:request.method==='POST'?request.body:undefined,redirect:'manual'})

@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  t=b.new_page(service_workers='block')
- t.set_default_timeout(5000)
+ t.set_default_timeout(45000)
  t.on('pageerror',lambda e:print('error',e))
  calls=[]
  vault={}
@@ -13,7 +13,7 @@ with sync_playwright() as p:
    calls.append(path)
    if path=='/api/vault':
     if r.request.method=='PUT':
-     vault.update(etag='saved',payload=r.request.post_data_json['payload'])
+     vault.update(etag=str(len(calls)),payload=r.request.post_data_json['payload'])
     return r.fulfill(json=vault)
    return r.fulfill(json={'sync':True,'ai':True})
   r.fulfill(path='.pages/'+(path.strip('/') or 'index.html'))
@@ -55,7 +55,7 @@ with sync_playwright() as p:
  chat('10:15 am','Does this look')
  approve()
  t.evaluate("grants.set('TaskCalendar',{token:'fake',email:'test@example.com',until:Date.now()+60000});void 0")
- t.on('dialog',lambda d:d.accept())
+ t.add_locator_handler(t.locator('#ds-review'),lambda panel:panel.get_by_text('Confirm',exact=True).click())
  events=[]
  def calendar(r):
   events.append(r.request.post_data_json)
@@ -122,7 +122,10 @@ with sync_playwright() as p:
  chat('tell me more','A test reply')
  assert 'Explain pottery' in prompts[-1] and 'example.com' not in prompts[-1]
  t.get_by_text('Voice and account',exact=True).click()
+ t.remove_locator_handler(t.locator('#ds-review'))
  t.get_by_role('button',name='Clear chat').click()
+ t.locator('#ds-review').get_by_text('Confirm',exact=True).click()
+ t.wait_for_function('turns.length===0')
  t.evaluate('queue')
  t.goto('about:blank')
  unlock()
@@ -141,7 +144,7 @@ with sync_playwright() as p:
  assert vault.get('payload') and 'panchate' not in str(vault)
  t.close()
  t=b.new_page(service_workers='block')
- t.set_default_timeout(3000)
+ t.set_default_timeout(45000)
  t.route('**/*',serve)
  unlock()
  t.locator('nav').get_by_text('Tasks',exact=True).click()

@@ -4,8 +4,8 @@ function phonePanel(){
  button('Enable wake listener','startWake()')+button('Stop microphone','stopPhone()')+
  '<p>For a daily alarm, select repeat days in Clock.</p><input type=time id=clockTime value="07:00">'+button('Open Clock','setClock()')+'</div>'
 }
-function startWake(){
- if(confirm('Keep the microphone active in the background until you tap Stop or Android stops the service? Audio is processed locally. This uses battery.')){
+async function startWake(){
+ if(await DSRuntime.review('Keep the microphone active in the background until you tap Stop or Android stops the service? Audio is processed locally. This uses battery.')){
   stopAudio();Phone.wake(true)
  }
 }
@@ -57,10 +57,10 @@ if(typeof Phone!=='undefined'){
   stop(){}
  }
 }
-function composeGmail(id){
+async function composeGmail(id){
  const x=editComplaint(id)
  if(!emailOK(x.sender)||!emailOK(x.to)||!x.title||!x.body)return alert('Check sender, recipient, subject and message.')
- if(!confirm('Share this draft with Gmail? The compose URL can appear in browser history. Verify the From account before sending.\n\nFrom: '+x.sender+'\nTo: '+x.to+'\n'+x.title+'\n\n'+x.body))return
+ if(!await DSRuntime.review('Share this draft with Gmail? The compose URL can appear in browser history. Verify the From account before sending.\n\nFrom: '+x.sender+'\nTo: '+x.to+'\n'+x.title+'\n\n'+x.body))return
  const q=new URLSearchParams({authuser:x.sender,view:'cm',fs:'1',to:x.to,su:x.title,body:x.body})
  const url='https://mail.google.com/mail/?'+q
  if(typeof Phone!=='undefined')location.href=url
@@ -72,11 +72,11 @@ function sharedPanel(){
  return '<section id=shared class=card><h2>Review shared text</h2><p>Remove personal codes and check the contents before saving.</p><textarea id=fromApp rows=4>'+esc(Phone.pending())+'</textarea>'+
  ['Note','Task','Billing request','Transaction','Discard'].map(k=>button(k,"fileShared('"+k+"')")).join(' ')+'</section>'
 }
-function fileShared(kind){
+async function fileShared(kind){
  const title=$('#fromApp').value.trim()
  if(kind==='Discard'){Phone.discard();$('#shared').remove();return}
  if(!title||/\b(otp|pin|password|passcode)\b/i.test(title))return alert('Remove codes or passwords first.')
- if(kind==='Billing request'&&!confirm('Save for '+company+'? Choose the correct company in Billing before saving.'))return
+ if(kind==='Billing request'&&!await DSRuntime.review('Save for '+company+'? Choose the correct company in Billing before saving.'))return
  Phone.discard()
  if(kind==='Transaction'){
   go('Accounts');$('#alertText').value=title;$('#alertText').scrollIntoView();return

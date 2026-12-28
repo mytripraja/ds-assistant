@@ -86,21 +86,21 @@ function emailOK(s){return /^[a-z0-9_+.\-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(s)}
 function vehicleValues(){
  return Object.fromEntries(vehicleFields.map(([id])=>[id,$('#'+id).value.trim()]))
 }
-function rememberVehicle(draft=false){
+async function rememberVehicle(draft=false){
  const {issue,...p}=vehicleValues()
  if(!p.plate||draft&&(!issue||Object.values(p).some(v=>!v)))return nextQuestion()
  if([p.sender,p.to].some(v=>v&&!emailOK(v))||p.to&&p.sender.toLowerCase()===p.to.toLowerCase())return alert('Check both email addresses. They must be different.')
- if(p.to&&p.to!==group('Vehicle')[0]?.to&&!confirm('Have you verified '+p.to+' for '+p.branch+' on an official source?'))return
+ if(p.to&&p.to!==group('Vehicle')[0]?.to&&!await DSRuntime.review('Have you verified '+p.to+' for '+p.branch+' on an official source?'))return
  const old=group('Vehicle')[0]
  const saved={...p,kind:'Vehicle',title:p.plate,date:day,id:old?.id||crypto.randomUUID()}
- if(old&&old.plate!==p.plate&&!confirm('Replace the saved vehicle profile with '+p.plate+'?'))return
+ if(old&&old.plate!==p.plate&&!await DSRuntime.review('Replace the saved vehicle profile with '+p.plate+'?'))return
  if(old)Object.assign(old,saved)
  else data.push(saved)
  if(!draft){persist();$('#question').textContent='Profile saved on this device.';return}
  const x={...p,...letter(p,issue),kind:'Complaint',date:day,id:crypto.randomUUID()}
  data.unshift(x);save();openComplaint(x.id)
 }
-function prepareVehicle(){rememberVehicle(true)}
+function prepareVehicle(){return rememberVehicle(true)}
 function letter(p,issue){
  return {title:'Service complaint for '+p.plate+' – '+p.branch,body:`Dear Service Manager,
 
@@ -122,18 +122,18 @@ function editComplaint(id){
  const x=record(id)
  x.title=$('#subject').value.trim();x.body=$('#letter').value.trim();persist();return x
 }
-function handoffComplaint(id){
+async function handoffComplaint(id){
  const x=editComplaint(id)
  if(!emailOK(x.to)||!emailOK(x.sender)||!x.title||!x.body)return alert('Check the draft.')
  if(cloudMode)return startBusiness({kind:'handoff',to:x.to,sender:x.sender,type:'Email',subject:x.title,text:x.body})
- if(!confirm('Open the mail app with this draft? Select '+x.sender+' there and verify the recipient before pressing Send.\n\nTo: '+x.to+'\n'+x.title+'\n\n'+x.body))return
+ if(!await DSRuntime.review('Open the mail app with this draft? Select '+x.sender+' there and verify the recipient before pressing Send.\n\nTo: '+x.to+'\n'+x.title+'\n\n'+x.body))return
  location.href='mailto:'+x.to+'?subject='+encodeURIComponent(x.title)+'&body='+encodeURIComponent(x.body)
 }
-function findBranch(){
+async function findBranch(){
  const branch=$('#branch').value.trim()
  if(!branch)return alert('Enter the dealership and city first.')
  const q=branch+' official service contact email'
- if(confirm('Send this public search to Google? Check that it contains no personal information.\n'+q))window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank','noopener,noreferrer')
+ if(await DSRuntime.review('Send this public search to Google? Check that it contains no personal information.\n'+q))window.open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank','noopener,noreferrer')
 }
 function saveVisit(){
  const date=$('#visitDate').value,time=$('#visitTime').value
@@ -151,7 +151,7 @@ async function dictate(target,auto=false,R=desktopRecognizer(),language=null){
   r.lang=language||localStorage.lang||'en-US';r.processLocally=true
   const config={langs:[r.lang],processLocally:true}
   const state=await R.available(config)
-  if(state==='downloadable'&&R.install&&confirm('Download the browser’s offline language pack?')){if(!await R.install(config))throw Error()}
+  if(state==='downloadable'&&R.install&&await DSRuntime.review('Download the browser’s offline language pack?')){if(!await R.install(config))throw Error()}
   else if(state!=='available')throw Error()
   if(!el.isConnected||locked||document.hidden||(auto&&!guiding))return
   listener=r

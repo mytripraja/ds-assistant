@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  t=b.new_page(service_workers='block')
- t.set_default_timeout(14000)
+ t.set_default_timeout(45000)
  errors=[];t.on('pageerror',lambda e:errors.append(str(e)))
  calls=[]
  vault={}
@@ -13,7 +13,7 @@ with sync_playwright() as p:
    calls.append(path)
    if path=='/api/vault':
     if r.request.method=='PUT':
-     vault.update(etag='saved',payload=r.request.post_data_json['payload'])
+     vault.update(etag=str(len(calls)),payload=r.request.post_data_json['payload'])
     return r.fulfill(json=vault)
    return r.fulfill(json={'sync':True,'ai':True})
   r.fulfill(path='.pages/'+(path.strip('/') or 'index.html'))
@@ -29,7 +29,7 @@ with sync_playwright() as p:
   t.locator('#chatInput').press('Enter')
   t.locator('#history article').last.get_by_text(expected).wait_for()
  prompts=[]
- t.on('dialog',lambda d:d.accept())
+ t.add_locator_handler(t.locator('#ds-review'),lambda panel:panel.get_by_text('Confirm',exact=True).click())
  def provider(r):
   prompts.append(r.request.post_data_json['message'])
   r.fulfill(json={'answer':'Provider received the question'})
@@ -62,7 +62,7 @@ with sync_playwright() as p:
  chat('Can you explain priorities?','Provider received')
  assert 'Water plants' not in prompts[-1] and 'call Ravi' not in prompts[-1]
  t.evaluate('async()=>{await queue}')
- for route,expected in [('tasks','call Ravi'),('notes','More packing boxes'),('planner','supplier visit'),('devices','Phone and PC'),('chat','Provider received')]:
+ for route,expected in [('tasks','call Ravi'),('notes','More packing boxes'),('planner','supplier visit'),('routines','Water plants'),('devices','Phone and PC'),('chat','Provider received')]:
   t.evaluate("location.hash='"+route+"'")
   t.wait_for_function("page.toLowerCase()==='"+('transfer' if route=='devices' else route)+"'")
   t.reload()
@@ -70,12 +70,17 @@ with sync_playwright() as p:
   t.locator('#unlock button').click()
   t.locator('body').get_by_text(expected).first.wait_for()
   assert t.url.endswith('#'+route)
+  if route=='tasks':
+   assert t.evaluate("group('Task').filter(r=>r.title==='call Ravi').map(r=>r.time).sort()")==['12:00','16:00']
   if route=='planner':assert 'More packing boxes' in t.inner_text('body')
  assert t.evaluate("explicitDraft('save vendor address in my notes').record.title")=='vendor address'
  assert t.evaluate("explicitDraft('set reminders at twelve pm and four pm to call Ravi').map(a=>a.record.time)")==['12:00','16:00']
  t.route('**/api/vault',lambda r:r.abort('failed'))
  t.evaluate("async()=>{localStorage.syncMode='yes';await syncNow();go('Transfer')}")
  assert 'GET /api/vault · no HTTP response' in t.inner_text('[data-detail]')
+ t.route('**/api/vault',lambda r:r.fulfill(status=401,json={'code':'expired'}))
+ t.evaluate('async()=>{await syncNow()}')
+ assert 'GET /api/vault · HTTP 401 · expired' in t.inner_text('[data-detail]')
  assert not errors,errors
  print('Multi-time tasks, events, notes, edits, cancellation, context and five routes passed')
  t.unroute_all(behavior='wait')

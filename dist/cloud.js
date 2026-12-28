@@ -151,6 +151,7 @@ function diagnostic(step,e){
  return syncDetail
 }
 function showDetail(){
+ for(const btn of document.querySelectorAll?.('[data-retry-sync]')||[])btn.textContent=syncDetail?'Retry sync':'Sync now'
  for(const node of document.querySelectorAll?.('[data-detail]')||[])node.textContent=syncDetail||(!canCloud()?'Device only. Sign in and enable encrypted sync on each device.':'Use the same Google account and vault passphrase on each device.')
 }
 async function api(path,method='GET',body,retried=false){
@@ -175,7 +176,7 @@ async function api(path,method='GET',body,retried=false){
   throw Object.assign(Error(method+' /api/'+path+' · HTTP '+r.status+' · '+(/^[a-z_]{1,50}$/i.test(info?.code)?info.code+' · ':'')+detail),{status:r.status})
  }
  const v=await r.json().catch(()=>{throw Object.assign(Error(endpoint+' · HTTP '+r.status+' · Invalid JSON response'),{status:r.status})})
- if(!r.ok)throw Object.assign(Error(v.error||'Unavailable'),{status:r.status})
+ if(!r.ok||(['claim','notify','social','leads'].includes(path)&&method==='POST'&&r.status!==200))throw Object.assign(Error(endpoint+' · HTTP '+r.status+' · '+String(v.error||'Unavailable').slice(0,160)),{endpoint,status:r.status})
  return v
 }
 function statusText(s){
@@ -190,12 +191,12 @@ function planSync(wait=1800){
  else if(cloudStatus.startsWith('Synced')&&!syncBusy&&savedClocks!==JSON.stringify(clocks))statusText('Syncing…')
  syncTimer=setTimeout(syncNow,wait)
 }
-function chooseSync(){
+async function chooseSync(){
  if(canCloud()){
   syncGeneration++;localStorage.syncMode='no';clearTimeout(syncTimer);statusText('Offline / Device-only');render();return
  }
  if(edgeHost&&!googleOK)return alert('Sign in with Google before enabling sync.')
- if(!confirm('Sync chat history and permanent records to your private DS account? Your browser encrypts them with your vault passphrase. Use the same passphrase on all devices. Newer changes and deletions apply across devices. Export a backup first.'))return
+ if(!await DSRuntime.review('Sync chat history and permanent records to your private DS account? Your browser encrypts them with your vault passphrase. Use the same passphrase on all devices. Newer changes and deletions apply across devices. Export a backup first.'))return
  localStorage.syncMode='yes';lastTag='';statusText('Connecting…');render();syncNow()
 }
 let savedClocks=''
@@ -210,6 +211,7 @@ async function syncNow(){
   const {etag,payload}=await api('vault')
   if(!valid())return
   markChanges()
+  if(!!etag!==!!payload)throw Error('Invalid sync receipt from GET /api/vault · HTTP 200')
   if(!etag||etag!==lastTag||savedClocks!==JSON.stringify(clocks)){
    const salt=payload?un64(payload.salt):crypto.getRandomValues(new Uint8Array(16))
    const k=await sealKey(syncRoot,salt)
@@ -232,7 +234,7 @@ async function syncNow(){
     if(!valid()||before!==JSON.stringify(wireRecords()))return
     step='Upload vault'
     tag=(await api('vault','PUT',{etag,payload:encrypted})).etag
-    if(!tag)throw Error('Missing receipt from PUT /api/vault · HTTP 200')
+    if(typeof tag!=='string'||!tag||tag===etag)throw Error('Missing receipt from PUT /api/vault · HTTP 200')
    }
    if(!valid()||before!==JSON.stringify(wireRecords()))return
    const verifiedClocks=JSON.stringify(combined.clocks)
@@ -259,6 +261,8 @@ async function syncNow(){
   if(savedClocks!==JSON.stringify(clocks)){statusText('Changes pending…');return}
   step='Schedule notifications'
   if(typeof pushSchedule==='function'&&await pushSchedule(lastTag)===false)return
+  if(!valid())return
+  if(savedClocks!==JSON.stringify(clocks)){statusText('Changes pending…');return}
   syncDetail='';showDetail()
   statusText('Synced · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}))
   return true
@@ -269,7 +273,7 @@ async function syncNow(){
 }
 function cloudPanel(){
  return '<section class="cloudBox"><small>DEVICES</small><h2>Phone and PC</h2>'+loginButtons()+'<p data-receipt>'+esc(vaultReceipt())+'</p><p role=status data-detail>'+esc(syncDetail||(canCloud()?'Sync is enabled.':'Device only. Enable encrypted sync here and on your other devices.'))+'</p>'+(hosted?
- '<p>Enable encrypted sync on the device with your records first. Wait for Synced before setting up another device. Use this site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Chat threads sync with records. Temporary notes and voice recordings stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?button('Sync now','syncNow()'):'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
+ '<p>Enable encrypted sync on the device with your records first. Wait for Synced before setting up another device. Use this site on both devices with the same account and vault passphrase. Sync while unlocked. The newest edit wins, including deletions. Chat threads sync with records. Temporary notes and voice recordings stay local.</p><div class=row><b data-sync>'+esc(cloudStatus)+'</b>'+button(canCloud()?'Pause sync':'Enable encrypted sync','chooseSync()')+(canCloud()?'<button type=button data-retry-sync onclick=syncNow()>'+(syncDetail?'Retry sync':'Sync now')+'</button>':'')+'</div><p>Pausing keeps the encrypted cloud copy. On a borrowed device use a private window and close all private tabs when finished.</p>':
  '<p>This installation works locally. For automatic sync use the same private site in both browsers. Move your existing records with encrypted transfer below.</p><a target="_blank" rel="noopener noreferrer" href="'+privateURL+'">Open private site ↗</a>')+'</section>'
 }
 function cloudSwitch(){
@@ -280,7 +284,7 @@ function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();i
 async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false){
  const question=message,activeThread=threadId,include=!voiceOnly&&!!$('#includeReply')?.checked
  const context=include?currentRecords(question):[]
- const readOnly=!allowProposals(question)
+ const readOnly=!DSRuntime.allowProposals(question)
  const preview=context.length?'\n\nSaved DS records: '+JSON.stringify(context):''
  if(include){
   const facts=relevantMemory(message,/\b(my|me today|agenda|priorities|schedule|context|routines?|tasks?|plans?|reminders?|upcoming|deadlines?|saved|today|tomorrow)\b/i.test(message))
@@ -306,7 +310,8 @@ async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false)
   }
   return
  }
- if(locked||!voiceOnly&&!confirm((include?'Send the text below to ':'Send the text below to ')+selected+'? Check for private details.\n\n'+message+preview))return
+ if(locked||!voiceOnly&&!await DSRuntime.review((include?'Send the text below to ':'Send the text below to ')+selected+'? Check for private details.\n\n'+message+preview))return
+ if(locked||page!=='Chat'||activeThread!==threadId||chatBusy)return
  chatBusy=true;updateChat();showPartial("Thinking…")
  try{
   const instruction='Reply in English only. '
@@ -324,16 +329,16 @@ async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false)
    }
   }
   if(locked||page!=='Chat'||activeThread!==threadId)return
-  const initial=a.calls||[]
+  const initial=DSRuntime.calls(a.calls,readOnly)
   const reads=initial.filter(c=>c.name==='get_records')
   if(reads.length){
-   const results=reads.slice(0,4).map(c=>({filter:c.args,records:compactRecords(dsRecords(c.args),Math.floor(2400/reads.length))}))
+   const results=reads.slice(0,4).map(c=>({filter:c.args,records:DSRuntime.compactRecords(dsRecords(c.args),Math.floor(2400/reads.length))}))
    const local=results.flatMap(x=>x.records).map(r=>[r.title,r.date,r.time].filter(Boolean).join(' · ')).join('\n')
-   if(include&&confirm('Share matching records with '+selected+'?\n\n'+JSON.stringify(results)))a=await send(results)
+   if(include&&await DSRuntime.review('Share matching records with '+selected+'?\n\n'+JSON.stringify(results))){if(locked||page!=='Chat'||activeThread!==threadId)return;a=await send(results)}
    else a={answer:local||'No matching DS records found.'}
   }
   if(locked||page!=='Chat'||activeThread!==threadId)return
-  const writes=[...initial,...(reads.length?a.calls||[]:[])].filter(c=>c.name!=='get_records')
+  const writes=[...initial,...(reads.length?DSRuntime.calls(a.calls,readOnly):[])].filter(c=>c.name!=='get_records')
   if(writes.length&&!readOnly){
    const cards=writes.slice(0,12).map(c=>proposal(c,question))
    for(const action of cards)turns.push({role:'assistant',content:needsTaskTime(action)?'What time should I remind you?':'Please review and confirm.',action})
@@ -422,9 +427,9 @@ function receiveMessages(records){
  turns=messages.filter(m=>m.threadId===threadId)
  otherMessages=messages.filter(m=>m.threadId!==threadId)
 }
-function switchThread(id){
+async function switchThread(id){
  if(chatBusy||locked||turns.some(t=>t.action?.state==='pending'))return
- if($('#chatInput')?.value.trim()&&!confirm('Discard this unsent message?'))return
+ if($('#chatInput')?.value.trim()&&!await DSRuntime.review('Discard this unsent message?'))return
  stopAudio()
  const all=[...otherMessages,...turns]
  threadId=id||crypto.randomUUID()
@@ -491,7 +496,7 @@ if(edgeHost){
 }
 
 // Vault access stays in the unlocked browser. Project only display fields.
-const dsModules={tasks:'Tasks',planner:'Planner',notes:'Notes',domains:'Domains',vehicle:'Vehicle',rent:'Rent',solar:'Solar',billing:'Billing'}
+const dsModules={routines:'Routines',tasks:'Tasks',planner:'Planner',notes:'Notes',domains:'Domains',vehicle:'Vehicle',rent:'Rent',solar:'Solar',billing:'Billing'}
 function dsRecords({module='all',date,query}={}){
  if(locked||module!=='all'&&!Object.hasOwn(dsModules,module))return []
  const rows=[]
@@ -502,26 +507,9 @@ function dsRecords({module='all',date,query}={}){
   const area=x.section?.toLowerCase()||kind
   if(module!=='all'&&module!==area&&!(module==='tasks'&&(kind==='tasks'||x.section)))continue
   if(date&&x.date!==date||query&&!String(x.title).toLowerCase().includes(query.toLowerCase()))continue
-  rows.push({module:area,title:String(x.title||'').slice(0,130),date:x.date,time:x.time,cycle:x.cycle,amount:x.amount,exact:x.exactDate})
+  rows.push({id:x.id,module:area,title:String(x.title||'').slice(0,130),date:x.date,time:x.time,cycle:x.cycle,amount:x.amount,exact:x.exactDate})
  }
  return rows
-}
-function compactRecords(rows,limit=2800){
- const out=[]
- for(const row of rows){
-  if(out.length===16||new TextEncoder().encode(JSON.stringify([...out,row])).length>limit)break
-  out.push(row)
- }
- return out
-}
-function topicRows(question,rows){
- const ignored=new Set('what about your know which where when does have tell that this from with show tasks task reminders reminder tomorrow today please more'.split(' '))
- const words=[...new Set(question.toLowerCase().match(/[a-z0-9]{3,}/g)||[])].filter(w=>!ignored.has(w))
- return rows.map(row=>{
-  const title=row.title.toLowerCase().match(/[a-z0-9]+/g)||[]
-  const score=words.reduce((n,w)=>n+(title.includes(w)?3:row.module.replace(/s$/,'')===w.replace(/s$/,'')?1:0),0)
-  return {row,score}
- }).filter(x=>x.score).sort((a,b)=>b.score-a.score).slice(0,6).map(x=>x.row)
 }
 function recentDS(question,history,selected){
  const bytes=s=>new TextEncoder().encode(s).length
@@ -559,7 +547,7 @@ function currentRecords(question=""){
  }
  const groups=Object.values(buckets).map(items=>items.sort((a,b)=>(a.module==='notes'?-1:1)*String(a.date).localeCompare(String(b.date))))
  const usual=[0,1,2,3].flatMap(i=>groups.map(group=>group[i]).filter(Boolean))
- return compactRecords([...new Set([...topicRows(question,rows),...usual])])
+ return DSRuntime.contextSlice(question,rows,usual,today,tomorrow)
 }
 function proposal({name,args:p},message){
  const memo=name==='propose_note',event=name==='propose_planner_event'
@@ -578,8 +566,4 @@ function proposal({name,args:p},message){
  if(typeof p.notes==='string')record.notes=p.notes.slice(0,400)
  const calendar=!memo&&/\bcalendar\b/i.test(message)&&!/\b(?:no|without|do not|don't)\b.*\bcalendar\b/i.test(message)&&(event||p.sync_google_calendar===true)
  return {record,state:'draft',calendar,email:calendar?grants.get('TaskCalendar')?.email:'',editing:!memo&&!record.time||record.kind==='Rent'}
-}
-function allowProposals(text){
- return !/^(?:(?:hey ds|hi|hello)[, ]+)?(?:what|which|when|how|why|who|where|show|list|tell me|explain|do you|are you)\b/i.test(text)&&
- !/\b(?:don't|do not|never|cancel)\b/i.test(text)&&/\b(?:create|add|save|schedule|remind|set|book|plan|note|remember|organize|arrange|put|log|pencil|jot|record|write|register|need to|want to)\b/i.test(text)
 }

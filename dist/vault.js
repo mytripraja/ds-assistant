@@ -2,17 +2,15 @@ const enc=new TextEncoder(), bytes=a=>new Uint8Array(a)
 let key,queue=Promise.resolve(),idle,listener,recorder,locked=true,revision=localStorage.ds
 function resetIdle(){clearTimeout(idle);if(!locked)idle=setTimeout(lock,300000)}
 for(const type of ['pointerdown','keydown'])document.addEventListener(type,resetIdle)
-function lock(){locked=true;if(cloudMode){grants.clear();consentWindow?.close()}clearBillFiles();endRentReport();stopAudio();document.body.textContent='Locking…';queue.finally(()=>location.reload())}
+function lock(){DSRuntime.cancelReview();locked=true;if(cloudMode){grants.clear();consentWindow?.close()}clearBillFiles();endRentReport();stopAudio();document.body.textContent='Locking…';queue.finally(()=>location.reload())}
 function persist(){
 let snapshot=enc.encode(JSON.stringify(localSnapshot()))
-queue=queue.then(async()=>{
-let iv=crypto.getRandomValues(bytes(12))
-let cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,snapshot)
-if(localStorage.ds!==revision)throw Error()
-let record=JSON.stringify({iv:[...iv],cipher:[...bytes(cipher)],salt:[...salt]})
-localStorage.ds=record;revision=record
-localStorage.removeItem('daybook');planSync();return true
-}).catch(()=>{alert('Save failed. Check storage or close other DS tabs. Recent changes may be lost.');return false})
+queue=queue.then(()=>DSRuntime.commit(snapshot)).catch(e=>{
+ diagnostic('Local encrypted save',e)
+ statusText('Save failed · open Devices')
+ return false
+})
+return queue
 }
 let salt=revision?bytes(JSON.parse(revision).salt):crypto.getRandomValues(bytes(16))
 let restoreVault=null
@@ -105,7 +103,7 @@ let reader=new FileReader();reader.onload=()=>{if(!locked)add({kind:'Note',title
 r.start();$('#record').textContent='Stop recording · 30s max';setTimeout(()=>{if(r.state==='recording')r.stop()},30000)
 }catch{stream?.getTracks().forEach(t=>t.stop());alert('Recording unavailable')}}
 function play(id){let a=data.find(x=>x.id===id)?.audio;if(/^data:audio\//.test(a))new Audio(a).play()}
-function searchWeb(){let q=$('#query').value.trim();if(q&&confirm('Send only this query to DuckDuckGo? They also see your network address.\n'+q))window.open('https://duckduckgo.com/?q='+encodeURIComponent(q),'_blank','noopener,noreferrer')}
+async function searchWeb(){let q=$('#query').value.trim();if(q&&await DSRuntime.review('Send only this query to DuckDuckGo? They also see your network address.\n'+q))window.open('https://duckduckgo.com/?q='+encodeURIComponent(q),'_blank','noopener,noreferrer')}
 async function backup(){
 let iv=crypto.getRandomValues(bytes(12))
 let cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(data.filter(x=>!x.expires))))

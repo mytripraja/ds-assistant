@@ -21,11 +21,11 @@ function removeEntry(id){change(id,true)}
 function item(x,info,actions=''){
  return '<div class=row><div><b>'+esc(x.title)+'</b><br><small>'+esc(info)+'</small></div>'+actions+act('Delete','removeEntry',x)+'</div>'
 }
-function paid(id){
+async function paid(id){
  const x=record(id),loan=x.kind==='Loan',plan=loan&&projection(+x.balance,+x.rate,+x.amount)
  if(loan&&!plan)return alert('Check EMI and interest rate.')
  const amount=loan?Math.min(+x.amount,+x.balance+plan.interest):+x.amount
- if(!confirm('Record '+money(amount)+' paid for '+x.title+' on this device? Verify against your statement. No transfer will occur.'))return
+ if(!await DSRuntime.review('Record '+money(amount)+' paid for '+x.title+' on this device? Verify against your statement. No transfer will occur.'))return
  data.unshift({kind:'Payment',title:x.title,date:day,amount,forDate:x.date,id:crypto.randomUUID()})
  if(loan)x.balance=plan.balance
  x.anchor ||= Number(x.date.slice(-2))
@@ -69,7 +69,7 @@ async function review(id){
  const link=messageLink(a.channel,x.title,x.body)
  if(cloudMode&&link)return startBusiness({kind:'handoff',to:x.title,sender:a.title,type:a.channel,text:x.body})
  const notice=link.startsWith('https:')?'WhatsApp will receive this number and text via wa.me. The URL may appear in browser history. Check the WhatsApp account.':link?'Check your sender in the mail app.':'Copy to clipboard and paste in the correct conversation.'
- if(!confirm('From '+a.title+' via '+a.channel+'\nTo '+x.title+'\n\n'+x.body+'\n\n'+notice+' Approve handoff? You must still press Send.'))return
+ if(!await DSRuntime.review('From '+a.title+' via '+a.channel+'\nTo '+x.title+'\n\n'+x.body+'\n\n'+notice+' Approve handoff? You must still press Send.'))return
  if(link)location.href=link
  else try{await navigator.clipboard.writeText(x.body);alert('Copied. Paste into the correct chat or reply and check it before sending.')}catch{alert('Clipboard unavailable. No message sent.')}
 }
@@ -124,14 +124,14 @@ function routineDefaults(start){
   kind:'Routine',id:crypto.randomUUID(),title,time,cycle,date:cycle==='Daily'?start:sunday
  }))
 }
-function presets(type){
+async function presets(type){
  const entries=type==='Routine'?routineDefaults(day):[
   ...['WhatsApp','WhatsApp Clone','WhatsApp Business'].map(title=>({title,channel:'WhatsApp'})),
   ...['Titan 1','Titan 2','Zoho 1','Zoho 2',...Array.from({length:15},(_,i)=>'Mailbox '+(i+1))].map(title=>({title,channel:'Email'}))
  ].map(x=>({...x,kind:'Account',id:crypto.randomUUID(),date:day}))
  const fresh=entries.filter(x=>!group(type).some(y=>y.title===x.title&&y.channel===x.channel))
  if(!fresh.length)return alert('These labels are already present.')
- if(confirm('Add '+fresh.length+' local entries? Review existing labels to avoid duplicates.')){data.push(...fresh);save()}
+ if(await DSRuntime.review('Add '+fresh.length+' local entries? Review existing labels to avoid duplicates.')){data.push(...fresh);save()}
 }
 function revise(id){
  const x=record(id)
@@ -162,9 +162,9 @@ function finishRoutine(id){
  x.completed=x.completed===day?'':day
  save()
 }
-function calendarPack(entries){
+async function calendarPack(entries){
  if(!entries.length)return alert('Add entries first.')
- if(!confirm('Export these reminders? Calendar providers may sync titles and dates. Remove old imports before importing changes.'))return
+ if(!await DSRuntime.review('Export these reminders? Calendar providers may sync titles and dates. Remove old imports before importing changes.'))return
  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//DS//Reminders//EN']
  for(const x of entries){
   const domain=x.kind==='Domain'
@@ -242,7 +242,7 @@ async function loadRent(input){
  try{
   if(f.size>1000000)throw Error()
   const rows=parseRentCSV(await f.text())
-  if(locked||!input.isConnected||!confirm(rentReport(rows)+'\nReplace the DS report with these house IDs, periods, amounts and statuses? Encrypted sync applies if enabled.'))return
+  if(locked||!input.isConnected||!await DSRuntime.review(rentReport(rows)+'\nReplace the DS report with these house IDs, periods, amounts and statuses? Encrypted sync applies if enabled.'))return
   const old=group('RentExport')[0]
   if(old){old.body=JSON.stringify(rows);old.date=day;save()}
   else add({kind:'RentExport',title:'Rental Manager',body:JSON.stringify(rows),date:day})
@@ -250,15 +250,15 @@ async function loadRent(input){
  finally{input.value=''}
 }
 function noteFile(id){file('DS-note.txt',record(id).title)}
-function openDial(id){
+async function openDial(id){
  const x=record(id)
- if(!x||!/^\+?\d{7,15}$/.test(x.number)||!confirm('Open dialer for '+x.number+'? You place the call.'))return
+ if(!x||!/^\+?\d{7,15}$/.test(x.number)||!await DSRuntime.review('Open dialer for '+x.number+'? You place the call.'))return
  if(typeof Phone!=='undefined')Phone.dial(x.number)
  else location.href='tel:'+x.number
 }
-function openAlarm(id){
+async function openAlarm(id){
  const x=record(id)
- if(typeof Phone!=='undefined'&&confirm('Open Clock for the next occurrence of '+x.time+'? Check the repeat settings.'))Phone.alarm(...x.time.split(':').map(Number))
+ if(typeof Phone!=='undefined'&&await DSRuntime.review('Open Clock for the next occurrence of '+x.time+'? Check the repeat settings.'))Phone.alarm(...x.time.split(':').map(Number))
 }
 function handoffs(){
  return '<h2>Calls and alarms</h2><p>Review before dialing. DS cannot answer incoming calls. Calendar files require import. Android Clock opens from the installed APK.</p>'+
@@ -394,12 +394,12 @@ async function shareBill(id){
  const x=record(id),file=billFiles.get(id)?.file
  if(!file||locked||x.company!==company)return
  if(!navigator.canShare?.({files:[file]}))return alert('Attach the reviewed PDF manually in your mail or messaging app. Verify the recipient before sending.')
- if(!confirm(company+' · '+x.title+' · '+file.name+'\nOpen sharing? Verify the file and recipient before sending.'))return
+ if(!await DSRuntime.review(company+' · '+x.title+' · '+file.name+'\nOpen sharing? Verify the file and recipient before sending.'))return
  try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')alert('Could not share. Attach the PDF manually.')}
 }
-function confirmBill(id){
+async function confirmBill(id){
  const x=record(id)
- if(x.done||confirm(company+' · '+x.title+(company==='Dad'?' — have you verified that the auditor received this invoice?':' — finished checking this invoice? This does not file GST.'))){
+ if(x.done||await DSRuntime.review(company+' · '+x.title+(company==='Dad'?' — have you verified that the auditor received this invoice?':' — finished checking this invoice? This does not file GST.'))){
   x.done=!x.done
   save()
  }
@@ -452,13 +452,13 @@ async function importBills(input){
   const rows=parseBilling(await f.text(),firm,period)
   if(locked||!input.isConnected||company!==firm||ledgerMonth()!==period)return
   if(!rows.length)return alert('All rows are already saved.')
-  if(!confirm('Save '+rows.length+' new '+rows[0].kind+' records for '+firm+'? Encrypted sync applies if enabled.\n'+rows.slice(0,4).map(x=>x.date+' · '+x.title+' · '+money(+(x.amount??x.taxable))).join('\n')))return
+  if(!await DSRuntime.review('Save '+rows.length+' new '+rows[0].kind+' records for '+firm+'? Encrypted sync applies if enabled.\n'+rows.slice(0,4).map(x=>x.date+' · '+x.title+' · '+money(+(x.amount??x.taxable))).join('\n')))return
   data.unshift(...rows.map(x=>({...x,id:crypto.randomUUID()})));save()
  }catch(e){alert(e.message)}
  finally{input.value=''}
 }
-function exportBills(){
- if(!confirm('Export an unencrypted review file for '+company+'? Keep it private.'))return
+async function exportBills(){
+ if(!await DSRuntime.review('Export an unencrypted review file for '+company+'? Keep it private.'))return
  const quote=s=>'"'+String(s).replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"'
  const lines=invoiceList(company,ledgerMonth()).map(x=>[x.date,x.title,x.taxable,x.cgst,x.sgst,x.igst,x.done?'Checked':'Pending'].map(quote).join(','))
  file(company+'-'+ledgerMonth()+'-review.csv',['Date,Invoice,Taxable,CGST,SGST,IGST,Review',...lines].join('\r\n'),'text/csv')

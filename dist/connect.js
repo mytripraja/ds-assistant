@@ -71,7 +71,7 @@ async function mergeDevice(f){
   const payload=await readBackup(f,true)
   if(locked)return
   const {fresh,conflicts}=newRecords(data,payload)
-  if(confirm('Add '+fresh.length+' new records? '+conflicts+' conflicting records will be skipped.')){
+  if(await DSRuntime.review('Add '+fresh.length+' new records? '+conflicts+' conflicting records will be skipped.')){
    data.push(...fresh);save()
   }
  }catch{alert('Unable to merge. Check the encrypted file and its passphrase.')}
@@ -79,13 +79,13 @@ async function mergeDevice(f){
 function publicContacts(s){
  return [...new Set((s.match(/[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}/ig)||[]).filter(emailOK))]
 }
-function extractContacts(){
+async function extractContacts(){
  const content=prompt('Paste the official showroom contact page text here. DS checks it locally.')
  if(!content)return
  const list=publicContacts(content)
  if(!list.length)return alert('No email address found.')
  for(const email of list.slice(0,12)){
-  if(confirm('Confirm this is the official address for '+$('#branch').value+' before using '+email)){ $('#to').value=email;return }
+  if(await DSRuntime.review('Confirm this is the official address for '+$('#branch').value+' before using '+email)){ $('#to').value=email;return }
  }
 }
 
@@ -104,8 +104,8 @@ function chatKey(e){
   askBrain()
  }
 }
-function clearBrain(){
- if(chatBusy||!confirm("Clear this conversation on synced devices? Saved tasks will stay."))return
+async function clearBrain(){
+ if(chatBusy||!await DSRuntime.review("Clear this conversation on synced devices? Saved tasks will stay."))return
  turns=[];persist();pendingPurchase=null;stopAudio();render()
 }
 function readLast(){
@@ -291,7 +291,7 @@ async function suggestReply(note,field,button){
  if(!engine)await loadBrain(await desktopModel())
  if(!engine)return alert('Load the offline model in Chat first, then reopen this preview.')
  if(chatBusy||locked)return
- if(field.value&&!confirm('Replace the unsaved text with an offline suggestion?'))return
+ if(field.value&&!await DSRuntime.review('Replace the unsaved text with an offline suggestion?'))return
  chatBusy=true
  button.disabled=true;button.textContent='Writing locally…'
  try{
@@ -316,7 +316,7 @@ function desktopInbox(){
  '<div class=row>'+['Billing','Tasks','Drafts'].map(p=>button(p,"go('"+p+"')")).join('')+'</div></section>'+
  '<section class=card><h2>Phone and PC</h2>'+loginButtons()+'<p>Google sign-in is for DS cloud features. It does not grant access to your email. On Android, use Inbox → Choose sources in the installed APK. To move saved records, use encrypted transfer.</p>'+button('Devices and transfer',"go('Transfer')")+'</section>'
 }
-function captureMessage(kind){
+async function captureMessage(kind){
  if(locked||page!=='Inbox')return
  const title=$('#inBody').value.trim(),sender=$('#inSender').value.trim(),channel=$('#inChannel').value
  const date=$('#inDate').value,firm=$('#inCompany').value
@@ -339,7 +339,7 @@ function captureMessage(kind){
  if(kind==='Request'&&!companies.includes(firm))return alert('Choose the billing company first.')
  const task={kind,date,title:sender?sender+' · '+title:title,channel}
  if(kind==='Request')task.company=firm
- if(group(kind).some(x=>!x.done&&x.title===task.title&&x.date===date&&x.company===task.company)&&!confirm('This looks like an existing entry. Save another copy?'))return
+ if(group(kind).some(x=>!x.done&&x.title===task.title&&x.date===date&&x.company===task.company)&&!await DSRuntime.review('This looks like an existing entry. Save another copy?'))return
  if(kind==='Request')company=firm
  add(task)
  go(kind==='Request'?'Billing':'Tasks')

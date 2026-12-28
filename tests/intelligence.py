@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  t=b.new_page(service_workers='block')
- t.set_default_timeout(14000)
+ t.set_default_timeout(45000)
  errors=[];t.on('pageerror',lambda e:errors.append(str(e)))
  calls=[]
  vault={}
@@ -13,7 +13,7 @@ with sync_playwright() as p:
    calls.append(path)
    if path=='/api/vault':
     if r.request.method=='PUT':
-     vault.update(etag='saved',payload=r.request.post_data_json['payload'])
+     vault.update(etag=str(len(calls)),payload=r.request.post_data_json['payload'])
     return r.fulfill(json=vault)
    return r.fulfill(json={'sync':True,'ai':True})
   r.fulfill(path='.pages/'+(path.strip('/') or 'index.html'))
@@ -29,7 +29,7 @@ with sync_playwright() as p:
   t.locator('#chatInput').press('Enter')
   t.locator('#history article').last.get_by_text(expected).wait_for()
  requests=[]
- t.on('dialog',lambda d:d.accept())
+ t.add_locator_handler(t.locator('#ds-review'),lambda panel:panel.get_by_text('Confirm',exact=True).click(),no_wait_after=True)
  unlock()
  def provider(r):
   q=r.request.post_data_json

@@ -635,7 +635,7 @@ async function writeCalendar(a){
  }
  if(res.status===401||res.status===403){grants.delete('TaskCalendar');throw Error('Reconnect Google Calendar to continue.')}
  if(res.status===409)res=await fetch(url+'/'+id,options)
- if(res.status!==200)throw Error('Calendar did not confirm the event.')
+ if(res.status!==200)throw Error('Google Calendar · HTTP '+res.status+' · Event unverified.')
  const event=await res.json()
  if(event.id!==id||event.status==='cancelled'||event.summary!==r.title||Date.parse(event.start?.dateTime)!==+start||!event.reminders?.overrides?.some(x=>x.method==='popup'&&x.minutes===0))throw Error('Check the event in Calendar.')
  r.calendarId=id;r.calendarEmail=grant.email
@@ -666,20 +666,7 @@ async function writeTask(a){
  }
  a.local=true
  if(!canCloud()||r.kind==='Note')return 'local'
- const deadline=Date.now()+15000
- while(syncBusy&&!locked&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,100))
- if(!await syncNow()||locked)throw Error(syncDetail||'Sync still pending. Finish any active recording or edit, then retry in Devices.')
- try{
- const {etag,payload}=await api('vault')
- if(!etag||!payload||locked)throw Error('Missing receipt.')
- const snapshot=await decryptCloud(await sealKey(syncRoot,un64(payload.salt)),payload)
- if(!snapshot.records.some(same))throw Error('Vault does not contain the saved record.')
- }catch(e){
-  diagnostic(e.endpoint||e.status?'Verify save':'Verify save · GET /api/vault · HTTP 200',e)
-  statusText('Sync incomplete · open Devices')
-  throw Error(syncDetail)
- }
- return 'confirmed'
+ return DSRuntime.verifyRecord(same)
 }
 async function confirmAction(i){
  const turn=turns[i],a=turn.action
@@ -792,22 +779,6 @@ function pushTimes(){
  }
  return [...times].filter(t=>t>Date.now()).sort((a,b)=>a-b)
 }
-async function pushSchedule(tag){
- if(!data.some(r=>r.kind==='PushConfig')||!tag||locked)return
- const times=pushTimes(),receipt=JSON.stringify([day,times])
- if(pushReceipt===receipt)return
- try{
-  const result=await api('push','POST',{action:'schedule',etag:tag,times})
-  if(!result.ok)throw Error('Missing schedule receipt')
-  pushReceipt=receipt
-  pushNotice(result.devices?'Schedule verified · '+result.devices+' device(s)'+(result.lastFailure?' · Last delivery issue '+new Date(result.lastFailure).toLocaleString():''):'No active push devices')
- }catch(e){
-  pushNotice('Schedule not verified. '+e.message)
-  diagnostic('Schedule notifications',e)
-  statusText('Reminder sync failed')
-  return false
- }
-}
 async function togglePush(btn){
  btn.disabled=true
  try{
@@ -891,3 +862,5 @@ function rememberFields(i,container){
  if(amount)action.record.amount=amount.value
  persist()
 }
+
+function pushSchedule(tag){return DSRuntime.pushSchedule(tag)}

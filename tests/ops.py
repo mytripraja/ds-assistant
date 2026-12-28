@@ -13,7 +13,7 @@ with sync_playwright() as p:
    calls.append(path)
    if path=='/api/vault':
     if r.request.method=='PUT':
-     vault.update(etag='saved',payload=r.request.post_data_json['payload'])
+     vault.update(etag=str(len(calls)),payload=r.request.post_data_json['payload'])
     return r.fulfill(json=vault)
    return r.fulfill(json={'email':'owner@example.org','sync':True,'ai':True})
   r.fulfill(path='.pages/'+(path.strip('/') or 'index.html'))

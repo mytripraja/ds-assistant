@@ -1,3 +1,6 @@
+import {archive} from '../workers/api/jobs/backup.mjs'
+import {limiter} from '../workers/api/routes/limits.mjs'
+const limit=limiter()
 import {business} from './business.mjs'
 import {vapid,validEndpoint,ping} from './push.mjs'
 import {DurableObject} from 'cloudflare:workers'
@@ -91,7 +94,13 @@ export class Vault extends DurableObject{
  }
 }
 const reply=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}})
-export default {async fetch(req,env){
+export default {
+ async scheduled(event,env){
+  if(env.DS_BACKUPS&&env.DS_BACKUP_UID)await archive(env.DS_BACKUPS,()=>env.VAULT.getByName(env.DS_BACKUP_UID).read(),new Date(event.scheduledTime))
+ },
+ async fetch(req,env){
+ const limited=limit(req)
+ if(limited)return limited
  const u=new URL(req.url)
  if(u.pathname==='/api/whatsapp/webhook')return business(req,env,'hook')
  if(u.pathname==='/')return env.ASSETS.fetch(new URL('/index.html',u))

@@ -16,7 +16,7 @@ function modelControls(){
 }
 async function installBrain(){
  if(locked||chatBusy||engine)return
- if(!confirm('Download the 379 MB Qwen3 model from Hugging Face? The provider sees your network address. No messages or audio are sent.'))return
+ if(!await DSRuntime.review('Download the 379 MB Qwen3 model from Hugging Face? The provider sees your network address. No messages or audio are sent.'))return
  await loadBrain('download')
 }
 async function desktopModel(){
@@ -182,11 +182,11 @@ function tuneWake(){
  const mic=listener=new EnglishSpeech()
  mic.readyText='Say Hey DS alone now. Review the words before using them.'
  mic.onend=()=>{if(listener===mic)listener=null}
- mic.onresult=e=>{
+ mic.onresult=async e=>{
   if(locked||listener!==mic||page!=='Chat'||document.hidden)return
   const heard=e.results[0][0].transcript.toLowerCase().trim()
   if(!/^[a-z]{1,12}( [a-z]{1,12}){1,3}$/.test(heard))return alert('Try again with a short two to four word phrase.')
-  if(confirm('Use “'+heard+'” as an extra wake phrase until you reload or lock DS? Common phrases can wake DS accidentally.')){
+  if(await DSRuntime.review('Use “'+heard+'” as an extra wake phrase until you reload or lock DS? Common phrases can wake DS accidentally.')){
    sessionWake=heard
    listenForDS()
   }
@@ -284,7 +284,7 @@ async function indianSpeechPack(){
   const state=await R.available(config)
   if(state==='downloading'){status.textContent='Downloading. Check again later.';return}
   if(state==='downloadable'&&R.install){
-   if(!confirm('Download the Indian English offline speech pack for Speak offline?')){status.textContent='Download cancelled.';return}
+   if(!await DSRuntime.review('Download the Indian English offline speech pack for Speak offline?')){status.textContent='Download cancelled.';return}
    status.textContent='Installing…'
    if(!await R.install(config))throw Error()
   }else if(state!=='available')throw Error()

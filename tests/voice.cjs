@@ -3,8 +3,8 @@ let heard=false,scheduled
 const localStorage={removeItem(k){delete this[k]},mealAlerts:'on'},elements={},document={querySelector:s=>elements[s]??={},addEventListener(){}},window={},confirm=()=>true
 let alert=s=>{throw Error(s)}
 global.Phone={pending:()=>'',hear:()=>{heard=true},cancel(){},mealSchedule:s=>{scheduled=JSON.parse(s)},microphone:()=>true,notifications:()=>true,speakText(){}}
-const source=['cloud','design','vault','desk','vehicle','phone','laptop','connect','actions','app'].map(x=>fs.readFileSync('dist/'+x+'.js','utf8')).join('\n')
-eval(source+'\n'+`;(async()=>{
+const source=['runtime','cloud','design','vault','desk','vehicle','phone','laptop','connect','actions','app'].map(x=>fs.readFileSync('dist/'+x+'.js','utf8')).join('\n')
+eval(source+'\nDSRuntime={...DSRuntime,review:async()=>true};\n'+`;(async()=>{
 assert.equal(cleanVoiceGreeting('Hey DS, a Wario. Can you hear me?'),'Hey DS, how are you? Can you hear me?')
 for(const phrase of ['Hey DS, a Wario game','Hey DS, how are you?','A Wario. Can you hear me?'])assert.equal(cleanVoiceGreeting(phrase),phrase)
 const e={preventDefault(){},target:[{value:'test-only-password'},{value:'test-only-password'}]}
