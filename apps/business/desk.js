@@ -1,3 +1,4 @@
+import {crmView,resetCRM,isDemo} from './crm.js'
 import {api} from './link.js'
 const $=s=>document.querySelector(s),list=$('#list'),status=$('#status')
 let revision=0,selected
@@ -49,13 +50,15 @@ function message(m,target,test){
 }
 async function render(){
  const rev=++revision
- const view=location.hash.slice(1)||'accounts'
+ const view=location.hash.slice(1)||'home'
  const current=()=>rev===revision
  list.replaceChildren()
  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.hash==='#'+view))
  $('h1').textContent=({customers:'Customers',ads:'Meta Ads',whatsapp:'WhatsApp Business',inbox:selected?.label})[view]||'Accounts'
  status.textContent='Checking access…'
  try{
+  if(['home','reports','leads','contacts','companies','deals','activities'].includes(view))return await crmView(view,current)
+  if(isDemo())throw Error('Sample mode. Connect DS Assistant to use your real accounts.')
   if(view==='customers'){
    const rows=await api('contacts')
    if(!current())return
@@ -153,8 +156,8 @@ function customerForm(box,x){
  }
  fields.title.focus()
 }
-window.addEventListener('linked',render)
-window.addEventListener('disconnected',()=>{revision++;selected=null})
+window.addEventListener('linked',()=>{resetCRM();render()})
+window.addEventListener('disconnected',()=>{revision++;selected=null;resetCRM()})
 $('#refresh').onclick=render
 window.onhashchange=render
 window.onpagehide=()=>{revision++;list.replaceChildren();status.textContent='Refresh to reload.'}
@@ -163,4 +166,12 @@ function external(...args){
  a.target='_blank'
  a.rel='noopener'
  return a
+}
+$('#launch').onclick=()=>$('#connect').click()
+$('#demo').onclick=async()=>{
+ const {sample}=await import('./crm.js')
+ sample()
+ $('#start').hidden=true
+ if(location.hash==='#home')render()
+ else location.hash='home'
 }

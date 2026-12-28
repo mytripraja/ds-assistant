@@ -312,9 +312,45 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
   if(['meta/accounts','meta/inbox'].includes(path))return api(path,'POST',body||{})
   if(path==='leads'&&!body)return api(path)
   if(['leads','meta/reply'].includes(path)&&body?.approved===true)return api(path,'POST',body)
+  const crm=data.filter(x=>x.kind==='CRM'||x.kind==='BusinessContact')
+  if(path==='crm')return crm.map(x=>({...x,module:x.kind==='BusinessContact'?'contacts':x.module}))
+  if(path==='crm-save'||path==='convert'){
+   const clean=v=>String(v??'').trim().slice(0,240)
+   const previous=crm.find(x=>x.id===body.id)
+   if(body.id&&(!previous||previous.version!==body.version))throw Error('Record changed. Refresh before editing.')
+   const module=body.module
+   const text=clean(body.title)
+   if(!text||!['leads','contacts','companies','deals','activities'].includes(module))throw Error('Check module and name.')
+   if(previous&&(previous.kind==='BusinessContact'?'contacts':previous.module)!==module)throw Error('Module changed.')
+   const make=(module,title)=>({kind:module==='contacts'?'BusinessContact':'CRM',module,id:crypto.randomUUID(),date:day,title,version:crypto.randomUUID()})
+   const row={...make(module,text),...previous,title:text,version:crypto.randomUUID()}
+   for(const field of ['stage','contact','phone','company','source','note','due','type','related','owner','channel','account'])row[field]=clean(body[field])
+   if(row.related&&!crm.some(x=>x.id===row.related&&x.id!==row.id))throw Error('Choose an existing related record.')
+   row.amount=Number(body.amount||0)
+   if(!Number.isFinite(row.amount)||row.amount<0||row.amount>1e13)throw Error('Check the deal value.')
+   const extra=[]
+   if(path==='convert'){
+    if(previous?.module!=='leads'||previous.converted)throw Error('Select an unconverted lead.')
+    const company=previous.company
+    let org=company&&crm.find(x=>x.module==='companies'&&x.title.toLowerCase()===company.toLowerCase())
+    if(company&&!org){org=make('companies',company);extra.push(org)}
+    const contact={...make('contacts',previous.title),contact:previous.contact,phone:previous.phone,company,stage:'Qualified',channel:'Manual',account:'',related:org?.id||'',note:previous.note}
+    if(crm.some(x=>x.kind==='BusinessContact'&&contact.contact&&contact.contact===x.contact))throw Error('A contact with this email or ID already exists.')
+    extra.push(contact)
+    if(body.createDeal)extra.push({...make('deals',company||previous.title),related:contact.id,company,stage:'Qualification',amount:row.amount})
+    row.converted=contact.id;row.stage='Converted'
+   }
+   validateVaultRows([row,...extra])
+   if(previous)data[data.indexOf(previous)]=row
+   else data.unshift(row)
+   data.unshift(...extra)
+   save()
+   if(await queue===false)throw Error('Local save failed. Check DS Devices.')
+   return row.id
+  }
   const all=data.filter(x=>x.kind==='BusinessContact')
   if(path==='contacts')return all.map(({id,title,stage,channel,account,contact,note})=>({id,title,stage,channel,account,contact,note}))
-  const found=all.find(x=>x.id===body?.id)
+  const found=(path==='follow'?crm:all).find(x=>x.id===body?.id)
   if(path==='follow'&&found){
    if(chatBusy)throw Error('Finish the current DS chat first.')
    reviewWork('Tasks',{title:'Follow up with '+found.title,leadId:found.id})
@@ -326,7 +362,7 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
   if(!title||!contact||!['WhatsApp','Instagram','Facebook','Manual'].includes(channel))throw Error('Enter a name and contact.')
   if(body.id&&!found)throw Error('Refresh contacts before editing.')
   if(all.some(x=>x.id!==found?.id&&x.channel===channel&&x.account===account&&x.contact===contact))throw Error('Already in Customers. Open that record to edit it.')
-  const row={kind:'BusinessContact',id:found?.id||crypto.randomUUID(),date:day,title,account,channel,contact,stage:body.stage,note:clean(body.note)}
+  const row={...found,version:crypto.randomUUID(),kind:'BusinessContact',id:found?.id||crypto.randomUUID(),date:day,title,account,channel,contact,stage:body.stage,note:clean(body.note)}
   validateVaultRows([row])
   if(found)data[data.indexOf(found)]=row
   else data.unshift(row)
