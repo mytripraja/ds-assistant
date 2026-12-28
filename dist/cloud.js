@@ -14,7 +14,7 @@ function vaultReceipt(){
 }
 let googleState='Checking Google sign-in…',googleOK=false,googleTimer
 function accountView(){
- return '<b>'+esc(googleState)+'</b> '+(googleOK?button('Sign out','endSession()'):'<a href="/login.html">Sign in with Google</a>')
+ return '<b>'+esc(googleState)+'</b> '+(googleOK&&location.hostname==='assistant.deepusiva.com'&&!localStorage.dsTrustedOwner?'<a href="/login.html">Enable trusted sign-in on this private device</a> ':'')+(googleOK?button('Sign out','endSession()'):'<a href="/login.html">Sign in with Google</a>')
 }
 function loginButtons(){
  return edgeHost?'<span data-google>'+accountView()+'</span> ':''
@@ -33,19 +33,22 @@ async function checkGoogle(){
   notificationOwner=status.email||'';providerSetup=status.setup
   showGoogle('Signed in with Google'+(status.email?' · '+status.email:''),true)
   if(!startupTracked){startupTracked=true;metric('usage','Startup')}
-  googleTimer=setTimeout(checkGoogle,Math.max(10000,((status.expires||Date.now()/1000+300)*1000-Date.now()+1000)))
+  ownerExpires=(status.expires||Date.now()/1000+300)*1000
+  const early=localStorage.dsTrustedOwner?120000:-1000
+  googleTimer=setTimeout(checkGoogle,Math.max(30000,ownerExpires-Date.now()-early))
  }catch(e){
   if(!locked)diagnostic('Google sign-in',e)
   if(!locked)showGoogle(e.status===401?'Google signed out · Sign in to use cloud features':'Could not verify Google sign-in',false)
  }
 }
-let renewing=null
+let renewing=null,ownerExpires=0
 async function renewOwner(){
  if(location.hostname!=='assistant.deepusiva.com'||!localStorage.dsTrustedOwner)return false
  if(!renewing)renewing=import('/owner.js').then(m=>m.restore()).catch(()=>false).finally(()=>{renewing=null})
  return renewing
 }
 async function endSession(){
+ clearTimeout(googleTimer);ownerExpires=0;localStorage.removeItem('dsRememberMeta')
  if(location.hostname==='assistant.deepusiva.com'){
   try{
    if(renewing)await renewing
@@ -155,6 +158,10 @@ function showDetail(){
  for(const node of document.querySelectorAll?.('[data-detail]')||[])node.textContent=syncDetail||(!canCloud()?'Device only. Sign in and enable encrypted sync on each device.':'Use the same Google account and vault passphrase on each device.')
 }
 async function api(path,method='GET',body,retried=false){
+ // Renew before the first request after sleep. Never replay a mutation.
+ if(edgeHost&&ownerExpires&&Date.now()>=ownerExpires-120000&&path!=='session'&&localStorage.dsTrustedOwner){
+  if(await renewOwner())ownerExpires=Date.now()+3500000
+ }
  const endpoint=method+' /api/'+path
  let r
  try{r=await fetch('/api/'+path,{...(typeof AbortSignal!=='undefined'&&AbortSignal.timeout&&['status','chat','vault','push'].includes(path)?{signal:AbortSignal.timeout(path==='chat'?45000:10000)}:{}),method,headers:{...(edgeHost&&sessionStorage.dsToken?{Authorization:'Bearer '+(sessionStorage.dsToken||'')}:{}),'X-DS':'1','Content-Type':'application/json'},cache:'no-store',redirect:'error',body:body?JSON.stringify(body):undefined})}
@@ -163,7 +170,10 @@ async function api(path,method='GET',body,retried=false){
  }
  if(edgeHost&&r.status===401){
   // Replay only reads rejected before access. Never replay a send or a write.
-  if(method==='GET'&&!retried&&await renewOwner())return api(path,method,body,true)
+  if(method==='GET'&&!retried&&await renewOwner()){
+   ownerExpires=Date.now()+3500000
+   return api(path,method,body,true)
+  }
   sessionStorage.removeItem('dsToken')
   if(!locked)showGoogle('Google sign-in required',false)
  }

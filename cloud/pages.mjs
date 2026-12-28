@@ -13,7 +13,7 @@ export default {
   }
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
-  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect)$/)?.[1]
+  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect|verify)$/)?.[1]
   if(pathname==='/api/health'&&request.method==='GET')return health()
   const extra=['/api/metric','/api/notify'].includes(pathname)
   const routes={'/api/leads':['GET','POST'],'/api/claim':['POST'],'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
@@ -46,6 +46,7 @@ export default {
   if(pathname==='/api/chat'&&upstream.status===200&&upstream.headers.get('content-type')==='application/x-ndjson')return new Response(upstream.body,{headers:{'Content-Type':'application/x-ndjson','Cache-Control':'no-store, no-transform','X-Content-Type-Options':'nosniff'}})
   if(!upstream.headers.get('content-type')?.includes('application/json'))return Response.json({error:'Backend unavailable'},{status:502})
   if(meta||service||social||extra){
+   if(upstream.status>=500||upstream.status===429)return Response.json({error:'DS verification temporarily unavailable. Retry shortly.'},{status:upstream.status})
    if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})
    if(extra)return integration(request,env,token,pathname==='/api/notify')
    if(social){
@@ -124,7 +125,12 @@ function landing(){
  const code=query.get('code'),state=query.get('state')
  if(!code||!state)out.textContent='Meta login incomplete. Return to Connections and try again.'
  else fetch('/api/meta/finish',{method:'POST',redirect:'error',headers:{'X-DS':'1','Content-Type':'application/json'},body:JSON.stringify({code,state})})
- .then(r=>r.json()).then(v=>out.textContent=v.ok?'Meta authorized. Return to Connections and choose Check access for each service.':v.error||'Please reconnect.')
+ .then(r=>r.json()).then(async v=>{
+   if(!v.ok)return v
+   const check=await fetch('/api/meta/verify',{method:'POST',headers:{'X-DS':'1'},redirect:'error'})
+   const result=await check.json()
+   return result.ok?v:result
+ }).then(v=>out.textContent=v.ok?'Meta access saved on this browser until '+new Date(v.until).toLocaleString()+'. Check each service in Connections.':v.error||'Please reconnect.')
  .catch(()=>out.textContent='Could not complete login. Return to Connections and retry.')
  </script>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"}})
 }
@@ -176,11 +182,28 @@ async function handleMeta(action,req,env,session){
    const r=await fetch(graph+'oauth/access_token',{...options,method:'POST',body:new URLSearchParams({client_id,client_secret:secret,code,redirect_uri:callback})})
    const v=await r.json().catch(()=>null)
    if(!r.ok||!v?.access_token)return fail('Meta declined login. Check the app secret and redirect URI, then reconnect.',502)
-   await save('grant',v.access_token,Math.min(pending.remember?2592000:3600,v.expires_in||3600))
-   return reply({ok:true})
+   let token=v.access_token,age=Number(v.expires_in)||3600
+   // Some business grants do not support exchange. Keep the original lifetime on failure.
+   if(pending.remember&&age<2592000){
+    try{
+     const exchange=await fetch(graph+'oauth/access_token',{...options,method:'POST',body:new URLSearchParams({client_id,client_secret:secret,grant_type:'fb_exchange_token',fb_exchange_token:token})})
+     if(exchange.ok){
+      const extended=await exchange.json()
+      if(extended.access_token&&extended.expires_in>age&&extended.access_token.length<2100){
+       token=extended.access_token
+       age=Number(extended.expires_in)
+      }
+     }
+    }catch{}
+   }
+   age=Math.min(pending.remember?2592000:3600,age)
+   if(!Number.isSafeInteger(age)||age<1)return fail('Meta returned an expired grant. Reconnect Meta.',403)
+   await save('grant',token,age)
+   return reply({ok:true,until:Date.now()+age*1000})
   }
   const grant=await read('grant')
-  if(!grant)return fail('Choose Connect Meta first.',403)
+  if(!grant)return fail(get('grant')?'Meta access expired or belongs to an earlier DS sign-in. Reconnect Meta.':'No saved Meta access in this browser. Connect Meta on this device.',403)
+  if(action==='verify')return reply({ok:true})
   const query=async path=>{
    const r=await fetch(graph+path,{...options,headers:{Authorization:'Bearer '+grant}})
    if(!r.ok){
