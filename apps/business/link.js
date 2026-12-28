@@ -23,17 +23,25 @@ function request(){
 }
 connect.onclick=()=>{
  if(port)return disconnect('Disconnected.')
- if(!peer||peer.closed)peer=window.open(origin+'/#connections','_blank')
+ if(peer&&!peer.closed)peer.focus()
+ else peer=window.open(origin+'/#connections','_blank')
  if(!peer)return disconnect('Allow pop-ups to connect DS Assistant.')
  request()
 }
 window.addEventListener('message',e=>{
  if(!timer||e.origin!==origin||e.source!==peer||port)return
+ if(e.data==='ds-locked'||e.data==='ds-signin'){
+  document.querySelector('#status').textContent=(e.data==='ds-locked'?'Unlock DS Assistant':'Sign in with Google in DS Assistant')+' in the other tab, then approve access.'
+  return
+ }
  if(e.data==='ds-business-denied')return disconnect('Access declined.')
  if(e.data!=='ds-business-linked'||!e.ports[0])return
  clearInterval(timer);timer=null;clearTimeout(timeout)
  port=e.ports[0]
+ let ping=0
  port.onmessage=({data})=>{
+  ping=0
+  if(data.pong)return
   if(data.closed)return disconnect('DS Assistant locked or closed. Connect again.')
   const x=pending.get(data.id)
   if(!x)return
@@ -43,7 +51,12 @@ window.addEventListener('message',e=>{
  }
  connect.textContent='Disconnect'
  document.querySelector('#start').hidden=true
- timer=setInterval(()=>{if(peer.closed)disconnect('DS Assistant closed.')},1500)
+ timer=setInterval(()=>{
+  if(peer.closed)return disconnect('DS Assistant closed. Reconnect to continue.')
+  if(document.hidden){ping=0;return}
+  if(ping&&Date.now()-ping>30000)return disconnect('DS Assistant stopped responding. Reconnect and approve access.')
+  if(!ping){ping=Date.now();port.postMessage({path:'ping'})}
+ },10000)
  window.dispatchEvent(new Event('linked'))
 })
 window.addEventListener('pagehide',()=>disconnect('Disconnected.'))

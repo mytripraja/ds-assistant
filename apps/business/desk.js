@@ -92,14 +92,38 @@ async function render(){
   if(view==='ads'){
    const {rows}=await api('services/AdsCheck')
    if(!current())return
-   status.textContent='Account permissions and campaign delivery'
+   status.textContent='DS connected · Ads access checked at '+new Date().toLocaleTimeString()
    await advertising(rows,current)
   }else if(view==='whatsapp'){
    const [inbox,profile]=await Promise.all([api('leads').catch(e=>({error:e.message})),api('services/WhatsApp').catch(()=>null)])
    if(!current())return
    const {leads=[],test,error}=inbox
    status.textContent=error?'Inbox unavailable':leads.length?'Review incoming enquiries':'No webhook messages received yet'
-   whatsapp(profile,error,leads.length,test)
+   const subscription=await api('meta/subscription',{}).catch(()=>null)
+   if(!current())return
+   whatsapp(profile,error,leads.length,test,subscription?.state||'Unknown')
+   const ids=new Set(leads.map(m=>m.id))
+   async function poll(){
+    if(!current())return
+    if(!document.hidden){
+     try{
+      const fresh=await api('leads')
+      if(!current())return
+      const incoming=fresh.leads.filter(m=>!ids.has(m.id))
+      if(incoming.length){
+       if(!list.querySelector('textarea,input')&&!document.querySelector('dialog[open]'))return render()
+       for(const m of incoming.reverse()){
+        message(m,{channel:'WhatsApp'},fresh.test)
+        list.prepend(list.lastElementChild)
+        ids.add(m.id)
+       }
+       status.textContent='New WhatsApp messages · '+incoming.length
+      }else status.textContent=(leads.length?'Inbox checked':'No incoming messages recorded')+' · '+new Date().toLocaleTimeString()
+     }catch(e){if(current())status.textContent='Inbox check failed · '+e.message}
+    }
+    if(current())setTimeout(poll,20000)
+   }
+   if(!error)setTimeout(poll,20000)
    for(const m of leads)message(m,{channel:'WhatsApp'},test)
    external(list,'a','Manage follow-ups in DS Leads ↗').href='https://assistant.deepusiva.com/#leads'
   }else if(view==='inbox'&&selected){

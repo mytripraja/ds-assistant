@@ -16,7 +16,7 @@ export default {
   }
   if(!pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
-  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect|verify|accounts|inbox|reply|advertising|verification)$/)?.[1]
+  const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect|verify|accounts|inbox|reply|advertising|subscription|verification)$/)?.[1]
   if(pathname==='/api/health'&&request.method==='GET')return health()
   const extra=['/api/metric','/api/notify'].includes(pathname)
   const routes={'/api/leads':['GET','POST'],'/api/claim':['POST'],'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
@@ -56,6 +56,21 @@ export default {
   if(meta||service||social||extra){
    if(upstream.status>=500||upstream.status===429)return Response.json({error:'DS verification temporarily unavailable. Retry shortly.'},{status:upstream.status})
    if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})
+   if(meta==='subscription'){
+    let state='Unknown'
+    try{
+     if(!env.META_APP_SECRET)throw Error()
+     const check=await fetch('https://graph.facebook.com/v25.0/'+client_id+'/subscriptions',{
+      headers:{Authorization:'Bearer '+client_id+'|'+env.META_APP_SECRET.trim()},redirect:'error',signal:AbortSignal.timeout(6000)})
+     const body=await check.json()
+     if(check.ok&&Array.isArray(body.data)){
+      const sub=body.data.find(s=>s.object==='whatsapp_business_account')
+      state=!sub?'Missing':sub.active===false?'Inactive':sub.callback_url!==origin+'/api/whatsapp/webhook'?'Different callback':
+       !Array.isArray(sub.fields)?'Unknown':!sub.fields.some(f=>(f.name||f)==='messages')?'Messages disabled':sub.active===true?'Subscribed':'Unknown'
+     }
+    }catch{}
+    return Response.json({state},{headers:{'Cache-Control':'no-store'}})
+   }
    if(meta==='verification')return whatsapp(request,env,'verification')
    if(extra)return integration(request,env,token,pathname==='/api/notify')
    if(social){

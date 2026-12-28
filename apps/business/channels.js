@@ -24,9 +24,12 @@ function external(p,label,url){
 }
 const ds='https://assistant.deepusiva.com/#connections'
 const meta='https://developers.facebook.com/apps/1698372541189032/'
-export function whatsapp(profile,error,count,test){
+export function whatsapp(profile,error,count,test,state){
  banner('PHONE PROFILE',profile?.rows?.[0]||'Phone profile unavailable',error||((test?'Test / Sandbox':'Live')+' · '+count+' incoming messages. Replies require confirmation within 24 hours.'))
- if(!count){
+ const checks={Subscribed:'The app subscribes to messages at the DS callback. Check the WhatsApp Business account subscription and test sender in Meta.',Unknown:'Check the callback, messages field and WhatsApp Business account subscription in Meta.',Missing:'Register the DS callback in WhatsApp configuration.',Inactive:'Verify the callback again in Meta.', 'Different callback':'Meta sends events to another URL. Check existing integrations before switching.', 'Messages disabled':'Subscribe to the messages field in Meta.'}
+ const hook=line(list,'Meta webhook · '+state,checks[state])
+ external(hook,'Check Meta',meta)
+ if(!count&&!error){
   el(list,'h2','Inbox setup')
   const url='https://assistant.deepusiva.com/api/whatsapp/webhook'
   const row=line(list,'Webhook callback',url)
@@ -38,7 +41,12 @@ export function whatsapp(profile,error,count,test){
 export async function advertising(rows,current){
  const access=scope=>rows.find(x=>x.startsWith(scope+' · '))?.split(' · ')[1]?.split(' — ')[0]||'Unknown'
  const manage=access('ads_management')==='Granted',read=access('ads_read')==='Granted'
- const hero=banner('AD ACCOUNT ACCESS',manage?'Manage ads':read?'Reporting access':'Permission required',manage?'Review every change. Activating an ad may spend your existing budget.':'Enable ads_read and ads_management in the Facebook Login for Business configuration. Then reconnect Meta.')
+ const visible=rows.filter(x=>/ · act_[0-9]+$/.test(x))
+ const blocked=!manage&&!read
+ const hero=banner('AD ACCOUNT ACCESS',blocked?(access('ads_read')==='Missing'&&access('ads_management')==='Missing'?'Meta Ads blocked · permissions missing':'Ads access unverified'):!visible.length?'Checking ad account access':manage?'Manage ads':read?'Reporting access':'Permission required',manage?'Review every change. Activating an ad may spend your existing budget.':'Enable ads_read and ads_management in the Facebook Login for Business configuration. Then reconnect Meta.')
+ if(blocked||!visible.length)hero.style.background='#fff3de'
+ el(hero,'p',visible.length?visible.join(' / '):'No ad account verified by reporting. DS sign-in and Meta Ads access are separate.')
+ el(hero,'small','Facebook Login configuration 1199424295766849')
  external(hero,'Login configuration ↗',meta+'business-login/configurations/')
  external(hero,'Reconnect Meta ↗',ds)
  if(!manage){
@@ -56,7 +64,8 @@ export async function advertising(rows,current){
  if(!manage)return
  const {accounts}=await api('meta/advertising',{})
  if(!current())return
- if(!accounts.length)el(list,'p','No ad accounts shared.')
+ hero.querySelector('h2').textContent=accounts.length?'Manage ads · '+accounts.length+' accounts visible':'Meta Ads · No ad accounts shared'
+ if(accounts.length)hero.style.background=''
  for(const a of accounts){
   const wrap=el(list,'article')
   el(wrap,'h2',a.name+' · '+a.id+' · '+a.currency)

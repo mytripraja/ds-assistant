@@ -289,16 +289,18 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
  window.addEventListener('message',async e=>{
   if(!businessOrigins.includes(e.origin)||e.data!=='ds-business-request'||!e.source||asking)return
   if(e.source!==peer&&e.source!==window.opener)return
-  if(locked||!googleOK)return
+  if(locked||!googleOK){e.source.postMessage(locked?'ds-locked':'ds-signin',e.origin);return}
   asking=true
-  const approved=await DSRuntime.review('Allow '+e.origin+' to view shared inboxes and ad reports, manage business contacts and request replies until DS locks? Each send still requires your confirmation.')
+  const approved=await DSRuntime.review('Allow '+e.origin+' to view shared inboxes and ad reports, manage business contacts and request replies and ad changes until DS locks? Each send still requires your confirmation.')
   asking=false
   if(!approved||locked||!googleOK){e.source.postMessage('ds-business-denied',e.origin);return}
   stop()
   const channel=new MessageChannel(),port=channel.port1
   link=port
   port.onmessage=async({data:q})=>{
-   if(link!==port||locked||!googleOK||e.source.closed){port.close();return}
+   if(link!==port)return
+   if(locked||!googleOK||e.source.closed){stop();return}
+   if(q.path==='ping'){port.postMessage({pong:true});return}
    if(q.path==='close'){stop();return}
    try{
     const result=await businessRequest(q.path,q.body)
@@ -310,6 +312,7 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
  async function businessRequest(path,body){
   if(['services/WhatsApp','services/AdsCheck'].includes(path))return api(path)
   if(['meta/accounts','meta/inbox','meta/advertising'].includes(path))return api(path,'POST',body||{})
+  if(path==='meta/subscription')return api(path,'POST',{})
   if(path==='leads'&&!body)return api(path)
   if(['leads','meta/reply'].includes(path)&&body?.approved===true)return api(path,'POST',body)
   const crm=data.filter(x=>x.kind==='CRM'||x.kind==='BusinessContact')

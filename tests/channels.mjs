@@ -41,3 +41,7 @@ assert.equal((await submit(run)).body.status,'ACTIVE')
 assert.equal((await submit({...run,action:'PAUSED',before:'ACTIVE',operation:crypto.randomUUID()})).body.status,'PAUSED')
 assert.equal(writes,3)
 console.log('Sandbox Pages webhook, ad permissions, confirmation, creation, start, pause and replay passed')
+for(const [fields,state] of [[[],'Messages disabled'],[[{name:'messages'}],'Subscribed']]){
+ global.fetch=async url=>url.endsWith('/api/status')?Response.json({}):Response.json({data:[{object:'whatsapp_business_account',active:true,fields,callback_url:'https://assistant.deepusiva.com/api/whatsapp/webhook'}]})
+ assert.deepEqual(await (await call('meta/subscription','{}')).json(),{state})
+}

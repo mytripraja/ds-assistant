@@ -8,6 +8,7 @@ with sync_playwright() as p:
   path=urlsplit(r.request.url).path
   if path=='/link.js':return r.fulfill(content_type='text/javascript',body="""export async function api(path,q){
  if(path==='services/WhatsApp')return {rows:['Test Number']}
+ if(path==='meta/subscription')return {state:'Messages disabled'}
  if(path==='leads')return {leads:[],test:true}
  if(path==='services/AdsCheck')return {rows:['ads_management · Granted','ads_read · Granted']}
  if(q.action==='list')return {ads:[{name:'Mock ad',id:'1',status:'PAUSED',adset_id:'2'}],sets:[{id:'2',name:'Set'}],creatives:[]}
@@ -19,6 +20,7 @@ with sync_playwright() as p:
  t.goto('https://deepusiva-business.pages.dev/#whatsapp')
  t.evaluate("document.querySelector('#start').hidden=true;dispatchEvent(new Event('linked'))")
  t.get_by_text('Copy URL').wait_for()
+ t.get_by_text('Meta webhook · Messages disabled').wait_for()
  assert t.evaluate('document.documentElement.scrollWidth<=innerWidth')
  t.locator('a[href="#ads"]').click()
  t.get_by_text('Load ads').click()
