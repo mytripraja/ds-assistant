@@ -1,0 +1,21 @@
+dialog.fileReview{padding:clamp(16px,4vw,26px);overscroll-behavior:contain;overflow-wrap:anywhere}
+.fileReview [hidden]{display:none!important}
+.fileReview h2{font:650 23px/1.5 system-ui;margin:0 0 6px;color:#102839}
+.fileReview p,.fileReview figcaption,.fileReview details{font:14px/1.45 system-ui;color:#405977;margin:6px 0 14px}
+.fileReview summary{color:#076f68;cursor:pointer;font-weight:600}
+.fileReview label{display:block;color:#162d45;font-size:14px}
+.fileReview input,.fileReview textarea,.fileReview select{min-width:0;max-width:100%;font-size:16px}
+.fileReview button{cursor:pointer;min-height:44px;font-weight:600}
+.fileReview button:disabled{opacity:.6;cursor:default}
+.fileReview button:enabled:hover{background:#05544f;color:white}
+.fileReview button:is(.exitFile,.stopScan,.allPages){background:#eff5f7;color:#1c4050;margin-top:0}
+.fileReview :focus-visible{outline:2px solid #076f68;outline-offset:2px}
+.fileReview [role=status]:not(:empty){background:#e2f6f2;color:#154b49;border-radius:10px;padding:12px;margin:12px 0}
+.fileReview .scanOptions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.fileReview .scanOptions input{width:72px}
+.fileReview .scanOptions :is(button,input){margin:0 0 8px}
+.fileReview figure{margin:6px 0 16px;border-radius:12px;border:1px solid #dae5ed;overflow:hidden;background:#f6f9fc}
+.fileReview canvas{display:block;width:100%;height:auto;max-height:260px;object-fit:contain}
+.fileReview figcaption{margin:6px;text-align:center;font-size:13px}
+.fileReview output:not(:empty){padding:12px;background:#f3f7fc;border-radius:10px;margin-bottom:12px;color:#152b45}
+.fileReview :is(.askFile,.vision button){width:100%}

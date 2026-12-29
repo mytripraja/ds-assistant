@@ -5,3 +5,4 @@ node_modules/
 .env*
 google-services*.json
 .pages/
+apps/business/files/ocr-v1/
