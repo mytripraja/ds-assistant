@@ -76,6 +76,33 @@ try{
  }
  assert.match(await read('invoice.png','image/png',png),/Invoice\s+425/i)
  assert.equal(await page.locator('.fileReview').evaluate(d=>d.scrollWidth<=d.clientWidth+1),true)
+ const conversions=await page.evaluate(()=>{
+  const c=document.querySelector('.fileReview canvas')
+  return ['image/jpeg','image/webp'].map(mime=>c.toDataURL(mime).split(',')[1])
+ })
+ assert.match(await read('invoice.jpg','image/jpeg',Buffer.from(conversions[0],'base64')),/Invoice\s+425/i)
+ // Verify the on-device branch with a stub. Test cancellation before a model or image can finish.
+ await page.evaluate(()=>{
+  Object.defineProperty(window,'LanguageModel',{configurable:true,value:{
+   availability:async()=> 'available',
+   create:async()=>({
+    prompt:async turns=>turns[0].content[1].value instanceof HTMLCanvasElement?'Local test description':'Unexpected input',
+    destroy:()=>{window.destroyed=true}
+   })
+  }})
+ })
+ assert.match(await read('invoice.webp','image/webp',Buffer.from(conversions[1],'base64')),/Invoice\s+425/i)
+ await page.locator('.vision button').click()
+ await page.getByText('Local test description').waitFor()
+ assert.equal(await page.evaluate(()=>window.destroyed),true)
+ await page.evaluate(()=>{
+  const input=document.querySelector('.fileReview input[type=file]')
+  input.dispatchEvent(new Event('change'))
+  document.querySelector('.fileReview .stopScan').click()
+ })
+ await page.getByText('Stopped. Choose another file or retry.').waitFor()
+ assert.equal(await result.isVisible(),false)
+ console.log('PASS: JPEG, WebP, stubbed local description and Stop scan')
  const mixed=await read('receipt.pdf','application/pdf',scanned)
  assert.match(mixed,/Page 1\s+Private text/)
  assert.match(mixed,/Page 2\s+Invoice\s+425/i)
@@ -100,6 +127,53 @@ try{
  assert.equal(await page.locator('.fileReview').count(),0)
  assert.deepEqual(badRequests,[])
  console.log('PASS: mobile reader, local PNG OCR, mixed PDF, selected page, edited excerpt only, invalid image, CSV and disconnect')
+ // Enter through each application's real button. Serve compiled assets locally and stub the account.
+ await page.unroute('**/*')
+ const assistant=process.argv[2]==='.pages'
+ const site=assistant?'https://assistant.deepusiva.com':'https://deepusiva-business.pages.dev'
+ const chat=[]
+ await page.route('**/*',async route=>{
+  const req=route.request(),url=new URL(req.url())
+  if(url.origin!==site)return route.abort()
+  if(url.pathname.startsWith('/api/')){
+   if(url.pathname==='/api/chat'){
+    chat.push(req.postDataJSON())
+    return route.fulfill({json:{answer:'Sandbox response'}})
+   }
+   return route.fulfill({json:{sync:true,ai:true}})
+  }
+  const path=resolve(root,'.'+(url.pathname==='/'?'/index.html':url.pathname))
+  if(!path.startsWith(root+'/'))return route.abort()
+  try{return await route.fulfill({path,contentType:types[extname(path)]||'application/octet-stream'})}
+  catch{return route.abort()}
+ })
+ await page.goto(site+(assistant?'/#chat':'/'))
+ if(assistant){
+  await page.waitForSelector('#unlock input')
+  for(const field of await page.locator('#unlock input').all())await field.fill('test-vault-only-3059')
+  await page.locator('#unlock button').click()
+  await page.locator('.threadPicker').getByText('File',{exact:true}).click()
+ }else await page.locator('#fileReader').click()
+ await picker.waitFor()
+ assert.match(await read('invoice.png','image/png',png),/Invoice\s+425/i)
+ assert.equal(chat.length,0)
+ await result.fill('Reviewed amount only')
+ await page.locator('.askFile').click()
+ if(assistant){
+  await page.getByText('Sandbox response').waitFor()
+  assert.equal(chat.length,1)
+  assert.equal(chat[0].readOnly,true)
+  assert.deepEqual(chat[0].context,[])
+  assert.match(chat[0].message,/Reviewed amount only/)
+  assert.doesNotMatch(JSON.stringify(chat),/Invoice|425|image\/png/i)
+ }else{
+  await page.locator('.fileReview output').filter({hasText:'Connect DS Assistant'}).waitFor()
+  assert.equal(chat.length,0)
+ }
+ await page.locator('.exitFile').click()
+ await page.locator('.fileReview').waitFor({state:'detached'})
+ console.log('PASS: app launcher, local scan, close and '+(assistant?'read-only request with no private context':'unlinked CRM blocks requests'))
+
 }finally{
  await browser?.close()
  server.close()

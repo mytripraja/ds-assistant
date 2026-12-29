@@ -121,6 +121,7 @@ export function openReader(ask){
  <div class="scanOptions" hidden><label>Page <input type="number" aria-label="Page to scan" min="1" max="100" value="1"></label>
  <button class="onePage">Scan page</button><button class="allPages">Read full PDF</button></div>
  <figure hidden><canvas aria-label="File preview"></canvas><figcaption></figcaption></figure>
+ <p class="visionNote" hidden>Image descriptions require a built-in vision model. You can still review any recognized text below.</p>
  <div class="vision" hidden><label>Ask about this image<input maxlength="240" value="Describe this image and point out important details."></label>
  <button>Ask on this device</button><output></output></div>
  <section hidden><input type="search" placeholder="Find text in this file" aria-label="Find text">
@@ -143,7 +144,7 @@ export function openReader(ask){
   visionJob?.abort()
   visionJob=null
   preview.width=preview.height=0
-  vision.hidden=figure.hidden=true
+  el('.visionNote').hidden=vision.hidden=figure.hidden=true
   answer.textContent=''
   visual.disabled=false
  }
@@ -178,6 +179,7 @@ export function openReader(ask){
   if(!file)return
   const job=active=new AbortController(),{signal}=job
   const stats={scans:0,skipped:[]},isPDF=extension(file)==='pdf'
+  el('.vision input').value='Describe this image and point out important details.'
   const progress=msg=>{if(!signal.aborted)status.textContent=msg}
   const show=canvas=>{
    if(signal.aborted)return
@@ -210,7 +212,14 @@ export function openReader(ask){
    if(job===active){
     stop.hidden=true;picker.disabled=false
     if(stats.pages&&!signal.aborted){page.max=stats.pages;pdfTools.hidden=false}
-    if(!figure.hidden&&!isPDF&&await canDescribe()&&!signal.aborted)vision.hidden=false
+    if(!figure.hidden&&!isPDF){
+     const available=await canDescribe()
+     if(!signal.aborted){
+      vision.hidden=!available
+      el('.visionNote').hidden=available
+      if(available&&!chunks.length)progress('No text extracted. You can ask about this image on your device.')
+     }
+    }
    }
   }
  }
