@@ -279,8 +279,9 @@ function dueReports(){
 // A private channel to the approved production business tab only.
 if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.deepusiva.com'){
  const businessOrigins=['https://deepusiva-business.pages.dev','https://business.deepusiva.com']
- let peer,link,asking=false
+ let peer,link,asking=false,resume
  window.openDSBusiness=()=>{
+  if(peer&&!peer.closed){peer.focus();return}
   peer=window.open(businessOrigins[0]+'/','_blank')
   if(!peer)$('#metaInfo').textContent='Allow pop-ups for DS Business.'
  }
@@ -288,10 +289,15 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
  window.addEventListener('pagehide',stop)
  window.addEventListener('message',async e=>{
   if(!businessOrigins.includes(e.origin)||e.data!=='ds-business-request'||!e.source||asking)return
-  if(e.source!==peer&&e.source!==window.opener)return
+  if(e.source!==peer&&e.source!==window.opener){
+   e.source.postMessage('ds-reopen',e.origin)
+   return
+  }
   if(locked||!googleOK){e.source.postMessage(locked?'ds-locked':'ds-signin',e.origin);return}
   asking=true
-  const approved=await DSRuntime.review('Allow '+e.origin+' to view shared inboxes and ad reports, manage business contacts and request replies and ad changes until DS locks? Each send still requires your confirmation.')
+  const returning=resume&&resume.source===e.source&&resume.origin===e.origin&&resume.until>Date.now()
+  resume=null
+  const approved=returning||await DSRuntime.review('Allow '+e.origin+' to view shared inboxes and ad reports, manage business contacts and request replies and ad changes until DS locks? CRM clicks and typing count toward the five-minute idle lock. Each send still requires your confirmation.')
   asking=false
   if(!approved||locked||!googleOK){e.source.postMessage('ds-business-denied',e.origin);return}
   stop()
@@ -300,6 +306,15 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
   port.onmessage=async({data:q})=>{
    if(link!==port)return
    if(locked||!googleOK||e.source.closed){stop();return}
+   if(q.path==='activity'){
+    if(Date.now()-q.at>=0&&Date.now()-q.at<10000)resetIdle()
+    return
+   }
+   if(q.path==='reload'){
+    resume={source:e.source,origin:e.origin,until:Date.now()+15000}
+    stop()
+    return
+   }
    if(q.path==='ping'){port.postMessage({pong:true});return}
    if(q.path==='close'){stop();return}
    try{

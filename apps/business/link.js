@@ -2,9 +2,9 @@ const origin='https://assistant.deepusiva.com'
 let peer=window.opener,port,timer,timeout
 const pending=new Map()
 const connect=document.querySelector('#connect')
-function disconnect(text){
+function disconnect(text,path="close"){
  clearInterval(timer);timer=null;clearTimeout(timeout)
- port?.postMessage({path:'close'});port?.close();port=null
+ port?.postMessage({path});port?.close();port=null
  for(const x of pending.values())x.reject(Error('Connection closed'))
  pending.clear()
  connect.textContent='Connect DS Assistant'
@@ -30,6 +30,10 @@ connect.onclick=()=>{
 }
 window.addEventListener('message',e=>{
  if(!timer||e.origin!==origin||e.source!==peer||port)return
+ if(e.data==='ds-reopen'){
+  peer=null
+  return disconnect('Assistant restarted. Click Connect DS Assistant to open a fresh link.')
+ }
  if(e.data==='ds-locked'||e.data==='ds-signin'){
   document.querySelector('#status').textContent=(e.data==='ds-locked'?'Unlock DS Assistant':'Sign in with Google in DS Assistant')+' in the other tab, then approve access.'
   return
@@ -38,8 +42,10 @@ window.addEventListener('message',e=>{
  if(e.data!=='ds-business-linked'||!e.ports[0])return
  clearInterval(timer);timer=null;clearTimeout(timeout)
  port=e.ports[0]
+ const active=port
  let ping=0
  port.onmessage=({data})=>{
+  if(port!==active)return
   ping=0
   if(data.pong)return
   if(data.closed)return disconnect('DS Assistant locked or closed. Connect again.')
@@ -54,12 +60,21 @@ window.addEventListener('message',e=>{
  timer=setInterval(()=>{
   if(peer.closed)return disconnect('DS Assistant closed. Reconnect to continue.')
   if(document.hidden){ping=0;return}
-  if(ping&&Date.now()-ping>30000)return disconnect('DS Assistant stopped responding. Reconnect and approve access.')
+  if(ping&&Date.now()-ping>90000)return disconnect('DS Assistant stopped responding. Reconnect and approve access.')
   if(!ping){ping=Date.now();port.postMessage({path:'ping'})}
  },10000)
  window.dispatchEvent(new Event('linked'))
 })
-window.addEventListener('pagehide',()=>disconnect('Disconnected.'))
+let lastInput=0
+for(const type of ['pointerdown','keydown'])document.addEventListener(type,event=>{
+ const now=Date.now()
+ if(port&&event.isTrusted&&!document.hidden&&now-lastInput>=1000){
+  lastInput=now
+  port.postMessage({path:'activity',at:now})
+ }
+},true)
+window.addEventListener('pagehide',()=>disconnect('Disconnected.','reload'))
+window.addEventListener('pageshow',event=>{if(event.persisted&&peer&&!peer.closed&&!port)request()})
 export function api(path,body){
  if(!port)return Promise.reject(Error('Connect DS Assistant to load your private workspace.'))
  const id=crypto.randomUUID()
