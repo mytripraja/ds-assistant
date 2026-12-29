@@ -222,3 +222,9 @@ $('#demo').onclick=async()=>{
  if(location.hash==='#home')render()
  else location.hash='home'
 }
+$('#fileReader').onclick=async()=>{
+ try{
+  const {openReader}=await import('./files/reader.js')
+  openReader(body=>api('file-review',body))
+ }catch{status.textContent='File reader unavailable. Refresh CRM.'}
+}

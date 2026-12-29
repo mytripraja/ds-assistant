@@ -385,3 +385,11 @@ main :is(.metaPanel,.metaPrompt)>div button:first-child{background:#98efdd;color
 #history .messageTools{display:flex;gap:5px;justify-content:flex-start;margin-top:6px}
 #history .messageTools button,.chatLibrary button{font-size:13px;padding:6px 10px;min-height:34px}
 @media(max-width:560px){.chatLibrary section>div>button:first-child{flex-basis:100%}.threadPicker button{padding:6px 9px}}
+dialog.fileReview{box-sizing:border-box;width:min(94vw,610px);max-height:90dvh;overflow:auto;padding:20px;border:1px solid #c9d4e2;border-radius:18px;background:#fff;color:#162d45;font:15px/1.5 system-ui;color-scheme:light}
+.fileReview::backdrop{background:#061a3299}
+.fileReview .exitFile{float:right}
+.fileReview :is(input,select,textarea,button){box-sizing:border-box;width:100%;padding:10px;margin:6px 0 12px;border-radius:10px;background:#f6f9fc;color:#162d45;border:1px solid #ccd7e4;font:inherit}
+.fileReview button{background:#076f68;color:white;width:auto}
+.fileReview output{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.fileReview section[hidden]{display:none}
+.fileReview section{padding:0;min-width:0}

@@ -29,3 +29,4 @@ for(const file of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-sim
  await cp('node_modules/onnxruntime-web/dist/'+file,'.web/silero/'+file)
 await cp('node_modules/@ricky0123/vad-web/dist/silero_vad_v5.onnx','.web/silero/silero_vad_v5.onnx')
 for(const name of ['silero','onnx'])await cp('cloud/'+name+'-LICENSE.txt','.web/silero/'+name+'-LICENSE.txt')
+await cp('apps/business/files','.web/files',{recursive:true})
