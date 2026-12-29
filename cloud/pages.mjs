@@ -33,7 +33,7 @@ export default {
   if((session||service||meta||social||extra)&&request.headers.get('X-DS')!=='1')return new Response(null,{status:403})
   if(session&&request.method==='DELETE'){
    const clear=new Headers({'Set-Cookie':cookie('',0),'Cache-Control':'no-store'})
-   for(const name of ['state','grant'])clear.append('Set-Cookie','__Host-dsm'+name+'=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+   for(const name of ['state','grant','ads'])clear.append('Set-Cookie','__Host-dsm'+name+'=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
    return Response.json({ok:true},{headers:clear})
   }
   const headers=new Headers({Origin:backend})
@@ -151,10 +151,10 @@ function landing(){
  else fetch('/api/meta/finish',{method:'POST',redirect:'error',headers:{'X-DS':'1','Content-Type':'application/json'},body:JSON.stringify({code,state})})
  .then(r=>r.json()).then(async v=>{
    if(!v.ok)return v
-   const check=await fetch('/api/meta/verify',{method:'POST',headers:{'X-DS':'1'},redirect:'error'})
+   const check=await fetch('/api/meta/verify',{method:'POST',body:JSON.stringify({adsOnly:v.adsOnly===true}),headers:{'X-DS':'1'},redirect:'error'})
    const result=await check.json()
    return result.ok?v:result
- }).then(v=>out.textContent=v.ok?'Meta access saved on this browser until '+new Date(v.until).toLocaleString()+'. Check each service in Connections.':v.error||'Please reconnect.')
+ }).then(v=>out.textContent=v.ok&&v.adsOnly?'Ads account verified · '+v.account+(v.manage?' · Management permission granted.':' · Reporting only.')+' Refresh Meta Ads in CRM.':v.ok?'Meta access saved on this browser until '+new Date(v.until).toLocaleString()+'. Check each service in Connections.':v.error||'Please reconnect.')
  .catch(()=>out.textContent='Could not complete login. Return to Connections and retry.')
  </script>`,{headers:{'Content-Type':'text/html;charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"}})
 }
@@ -164,7 +164,7 @@ async function handleMeta(action,req,env,session){
  const fail=(error,status=400)=>reply({error},status)
  const set=(key,value,age)=>headers.append('Set-Cookie','__Host-dsm'+key+'='+value+'; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age='+age)
  const get=key=>(req.headers.get('Cookie')||'').split(/; */).find(s=>s.startsWith('__Host-dsm'+key+'='))?.slice(11+key.length)
- if(action==='disconnect'){set('state','',0);set('grant','',0);return reply({ok:true})}
+ if(action==='disconnect'){set('state','',0);set('grant','',0);set('ads','',0);return reply({ok:true})}
  const ads=action==='MetaAds'||action==='AdsCheck',preview=ads||action==='Facebook'||action==='Instagram'
  if(preview&&!ads&&!get('grant')&&env.META_PAGE_TOKEN)return servicePreview(action,env)
  const secret=env.META_APP_SECRET?.trim()
@@ -193,8 +193,11 @@ async function handleMeta(action,req,env,session){
  }
  if(action==='start'){
   const state=crypto.randomUUID()
-  await save('state',{state,remember:(await req.json().catch(()=>null))?.remember===true},600)
-  return reply({url:'https://www.facebook.com/v25.0/dialog/oauth?'+new URLSearchParams({client_id,config_id,state,response_type:'code',redirect_uri:callback})})
+  const input=await req.json().catch(()=>null)
+  const adsOnly=input?.adsOnly===true
+  await save('state',{state,adsOnly,remember:input?.remember===true},600)
+  const params=adsOnly?{scope:'ads_read,ads_management',auth_type:'rerequest'}:{config_id,auth_type:'rerequest'}
+  return reply({url:'https://www.facebook.com/v25.0/dialog/oauth?'+new URLSearchParams({client_id,...params,state,response_type:'code',redirect_uri:callback})})
  }
  try{
   const options={redirect:'manual',signal:AbortSignal.timeout(15000)}
@@ -222,10 +225,27 @@ async function handleMeta(action,req,env,session){
    }
    age=Math.min(pending.remember?2592000:3600,age)
    if(!Number.isSafeInteger(age)||age<1)return fail('Meta returned an expired grant. Reconnect Meta.',403)
+   if(pending.adsOnly){
+    const inspect=async path=>{
+     const res=await fetch(graph+path,{...options,headers:{Authorization:'Bearer '+token}})
+     const data=await res.json()
+     if(!res.ok||!Array.isArray(data.data))return null
+     return data.data
+    }
+    const permissions=await inspect('me/permissions?limit=100')
+    if(!permissions)return fail('Meta could not verify ad permissions. Your previous connection was kept.',502)
+    const has=k=>permissions.some(p=>p.permission===k&&p.status==='granted')
+    if(!has('ads_read')&&!has('ads_management'))return fail('Meta returned no Ads permissions. Use the app administrator profile and review access in Facebook Business Integrations.',403)
+    const accounts=await inspect('me/adaccounts?fields=id,name&limit=25')
+    if(!accounts?.some(a=>/^act_[0-9]+$/.test(a.id)))return fail('Meta granted permissions but no ad account could be verified. Check which assets you shared. Previous access was kept.',403)
+    await save('ads',token,age)
+    return reply({ok:true,adsOnly:true,until:Date.now()+age*1000,account:accounts[0].name+' · '+accounts[0].id,manage:has('ads_management')})
+   }
    await save('grant',token,age)
    return reply({ok:true,until:Date.now()+age*1000})
   }
-  const grant=await read('grant')
+  const dedicated=((ads||action==='advertising')&&get('ads'))||(action==='verify'&&(await req.json().catch(()=>null))?.adsOnly===true)
+  const grant=await read(dedicated?'ads':'grant')
   if(!grant)return fail(get('grant')?'Meta access expired or belongs to an earlier DS sign-in. Reconnect Meta.':'No saved Meta access in this browser. Connect Meta on this device.',403)
   if(action==='verify')return reply({ok:true})
   const query=async path=>{
@@ -256,14 +276,18 @@ async function handleMeta(action,req,env,session){
     return (e.http?'HTTP '+e.http+(n?', Meta '+n:'')+' · ':'')+detail
    }
    if(action==='AdsCheck'){
-    const rows=[]
+    const rows=[dedicated?'Ads login · Dedicated':'Ads login · Facebook Login for Business']
+    try{
+     const user=await query('me?fields=id,name')
+     if(user.name)rows.push('Facebook profile · '+user.name)
+    }catch{}
     let grants
     try{
      const result=await query('me/permissions?limit=100')
      if(Array.isArray(result.data))grants=new Set(result.data.filter(x=>x.status==='granted').map(x=>x.permission))
     }catch{}
     for(const scope of ['ads_read','ads_management']){
-     rows.push(scope+' · '+(!grants?'Unknown — permission list unavailable':grants.has(scope)?'Granted':'Missing — check App Dashboard → Marketing API and Facebook Login for Business → Configurations → Permissions. Reconnect Meta after changes.'))
+     rows.push(scope+' · '+(!grants?'Unknown — permission list unavailable':grants.has(scope)?'Granted':'Missing — this login did not grant access. Choose Connect Meta Ads in DS Connections.'))
     }
     rows.push('Reports cover the last seven days.')
     let accounts
