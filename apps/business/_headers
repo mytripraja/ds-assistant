@@ -1,6 +1,6 @@
 /*
   Cache-Control: no-store
-  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors https://assistant.deepusiva.com
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()

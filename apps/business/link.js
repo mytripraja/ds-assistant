@@ -1,5 +1,7 @@
 const origin='https://assistant.deepusiva.com'
-let peer=window.opener,port,timer,timeout
+const embedded=window.parent!==window
+let peer=embedded?window.parent:window.opener,port,timer,timeout
+if(embedded)document.querySelector('#oneTab')?.remove()
 const pending=new Map()
 const connect=document.querySelector('#connect')
 function disconnect(text,path="close"){
@@ -55,7 +57,7 @@ window.addEventListener('message',e=>{
   if(data.error)x.reject(Error(data.error))
   else x.resolve(data.result)
  }
- connect.textContent='Disconnect'
+ connect.textContent=embedded?'Back to DS':'Disconnect'
  document.querySelector('#start').hidden=true
  timer=setInterval(()=>{
   if(peer.closed)return disconnect('DS Assistant closed. Reconnect to continue.')

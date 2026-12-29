@@ -279,7 +279,38 @@ function dueReports(){
 // A private channel to the approved production business tab only.
 if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.deepusiva.com'){
  const businessOrigins=['https://deepusiva-business.pages.dev','https://business.deepusiva.com']
- let peer,link,asking=false,resume
+ let peer,link,asking=false,resume,frame,deadline
+ function exitCRM(){
+  clearTimeout(deadline)
+  frame?.remove()
+  frame=null
+ }
+ window.openCRMHere=()=>{
+  const info=document.querySelector('#metaInfo')
+  if(locked||!googleOK){
+   if(info)info.textContent='Unlock DS and sign in with Google first.'
+   return
+  }
+  if(frame)return
+  frame=document.createElement('iframe')
+  frame.title='DS Business CRM'
+  frame.src=businessOrigins[0]+'/#home'
+  frame.style.cssText='position:fixed;inset:0;width:100%;height:100dvh;border:0;background:white;z-index:9000;display:none'
+  document.body.append(frame)
+  if(info)info.textContent='Opening CRM… Approve the connection to continue.'
+  deadline=setTimeout(()=>{
+   exitCRM()
+   if(info)info.textContent='CRM did not open. Retry or use Open DS Business.'
+  },60000)
+ }
+ if(new URLSearchParams(location.search).get('crm')==='1'){
+  const ready=setInterval(()=>{
+   if(locked||!googleOK||!document.querySelector('#metaInfo'))return
+   clearInterval(ready)
+   history.replaceState(null,'','/#connections')
+   openCRMHere()
+  },500)
+ }
  window.openDSBusiness=()=>{
   if(peer&&!peer.closed){peer.focus();return}
   peer=window.open(businessOrigins[0]+'/','_blank')
@@ -289,7 +320,8 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
  window.addEventListener('pagehide',stop)
  window.addEventListener('message',async e=>{
   if(!businessOrigins.includes(e.origin)||e.data!=='ds-business-request'||!e.source||asking)return
-  if(e.source!==peer&&e.source!==window.opener){
+  const here=frame&&e.source===frame.contentWindow&&e.origin===businessOrigins[0]
+  if(!here&&e.source!==peer&&e.source!==window.opener){
    e.source.postMessage('ds-reopen',e.origin)
    return
   }
@@ -299,13 +331,21 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
   resume=null
   const approved=returning||await DSRuntime.review('Allow '+e.origin+' to view shared inboxes and ad reports, manage business contacts and request replies and ad changes until DS locks? CRM clicks and typing count toward the five-minute idle lock. Each send still requires your confirmation.')
   asking=false
-  if(!approved||locked||!googleOK){e.source.postMessage('ds-business-denied',e.origin);return}
+  if(here&&(!frame||frame.contentWindow!==e.source))return
+  if(!approved||locked||!googleOK){
+   if(here){exitCRM();document.querySelector('#metaInfo')?.replaceChildren('CRM access cancelled.');return}
+   e.source.postMessage('ds-business-denied',e.origin);return}
   stop()
+  if(here){
+   clearTimeout(deadline)
+   frame.style.display='block'
+   document.querySelector('#metaInfo')?.replaceChildren('CRM ready.')
+  }else exitCRM()
   const channel=new MessageChannel(),port=channel.port1
   link=port
   port.onmessage=async({data:q})=>{
    if(link!==port)return
-   if(locked||!googleOK||e.source.closed){stop();return}
+   if(locked||!googleOK||e.source.closed){stop();if(here)exitCRM();return}
    if(q.path==='activity'){
     if(Date.now()-q.at>=0&&Date.now()-q.at<10000)resetIdle()
     return
@@ -316,9 +356,10 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
     return
    }
    if(q.path==='ping'){port.postMessage({pong:true});return}
-   if(q.path==='close'){stop();return}
+   if(q.path==='close'){stop();if(here)exitCRM();return}
    try{
     const result=await businessRequest(q.path,q.body)
+    if(here&&q.path==='follow'){stop();exitCRM();return}
     if(!locked&&googleOK&&port===link)port.postMessage({id:q.id,result})
    }catch(err){port.postMessage({id:q.id,error:err.message})}
   }

@@ -10,7 +10,7 @@ await cp('speech-assets','.web/voice-v1',{recursive:true})
 
 // Keep local inference in the source and standalone builds only.
 const shell=await readFile('dist/index.html','utf8')
-await writeFile('.web/index.html',shell.replace(/<script src=(?:vosk|engine)\.js><\/script>/g,''))
+await writeFile('.web/index.html',shell.replace("default-src 'self';","default-src 'self'; frame-src 'self' https://deepusiva-business.pages.dev;").replace(/<script src=(?:vosk|engine)\.js><\/script>/g,''))
 await import('./public.mjs')
 
 // Refresh cached connection controls whenever their source changes.
