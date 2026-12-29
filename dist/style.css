@@ -376,3 +376,12 @@ main :is(.metaPanel,.metaPrompt)>div button:first-child{background:#98efdd;color
 .metaPrompt details{font-size:13px;color:var(--quiet);overflow-wrap:anywhere}
 .metaPrompt summary{cursor:pointer;padding:6px 0}
 .metaPrompt small:empty{display:none}
+.chatLibrary{width:min(640px,94vw);max-height:80dvh;background:var(--panel,#20253a);color:inherit;border:1px solid var(--border);border-radius:18px;padding:18px}
+.chatLibrary::backdrop{background:#070c21aa}
+.chatLibrary header,.chatLibrary section>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 0;justify-content:space-between;border-bottom:1px solid var(--border)}
+.chatLibrary input{width:100%;margin:8px 0}
+.chatLibrary section>div>button:first-child{text-align:left;flex:1 1 210px;min-width:0;overflow-wrap:anywhere}
+.chatLibrary small{display:block;font-weight:400;opacity:.8}
+#history .messageTools{display:flex;gap:5px;justify-content:flex-start;margin-top:6px}
+#history .messageTools button,.chatLibrary button{font-size:13px;padding:6px 10px;min-height:34px}
+@media(max-width:560px){.chatLibrary section>div>button:first-child{flex-basis:100%}.threadPicker button{padding:6px 9px}}

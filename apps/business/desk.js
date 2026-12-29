@@ -32,6 +32,28 @@ function message(m,target,test){
  input.value=/price|quote|cost/i.test(m.text)?'Thanks for your enquiry. Could you share your location and requirements so we can prepare a quote?':'Thanks for getting in touch. What would be a good time to follow up?'
  input.readOnly=true
  const buttons=add(box,'div',''),receipt=add(box,'p','')
+ const assist=add(box,'details','')
+ add(assist,'summary','Draft with AI')
+ add(assist,'p','Review the text shared with your AI provider. Remove private details. Only the reply draft will change.')
+ const quote=add(assist,'textarea','')
+ quote.value=String(m.text||'').slice(0,850)
+ quote.setAttribute('aria-label','Customer text for AI')
+ const provider=add(assist,'select','')
+ provider.setAttribute('aria-label','Draft provider')
+ for(const name of ['Gemini','Groq'])add(provider,'option',name)
+ const note=add(assist,'p','')
+ const generate=add(assist,'button','Generate draft',async()=>{
+  const original=input.value
+  generate.disabled=true
+  note.textContent='Drafting…'
+  try{
+   const result=await api('reply-draft',{text:quote.value,provider:provider.value,reviewed:true})
+   if(!input.isConnected||original!==input.value||confirm.disabled){note.textContent='Reply changed. Kept your version.';return}
+   input.value=result.draft
+   note.textContent='Review the draft above. Nothing sent.'
+  }catch(e){note.textContent=e.message}
+  finally{generate.disabled=false}
+ })
  const operation=crypto.randomUUID()
  const confirm=add(buttons,'button',test?'Confirm test send':'Confirm',async()=>{
   if(!input.value.trim())return
@@ -47,7 +69,7 @@ function message(m,target,test){
  })
  confirm.className='primary'
  add(buttons,'button','Edit',()=>{input.readOnly=false;input.focus()})
- add(buttons,'button','Cancel',()=>{input.remove();buttons.remove();receipt.textContent='Draft discarded.'})
+ add(buttons,'button','Cancel',()=>{input.remove();assist.remove();buttons.remove();receipt.textContent='Draft discarded.'})
 }
 async function render(){
  const rev=++revision

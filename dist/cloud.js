@@ -447,12 +447,86 @@ async function switchThread(id){
  otherMessages=all.filter(t=>t.threadId!==threadId)
  updateChat()
 }
-function threadMenu(){
+function chatGroups(){
  messageRows()
- const labels=new Map()
- for(const m of [...otherMessages,...turns])if(!labels.has(m.threadId))labels.set(m.threadId,m.content.slice(0,42))
- if(!labels.has(threadId))labels.set(threadId,'New conversation')
- return '<div class="threadPicker"><select aria-label="Conversation" onchange="switchThread(this.value)">'+[...labels].map(([id,name])=>'<option value="'+esc(id)+'" '+(id===threadId?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'</div>'
+ const groups=new Map()
+ for(const m of [...otherMessages,...turns]){
+  if(!groups.has(m.threadId))groups.set(m.threadId,{id:m.threadId,first:m,messages:[]})
+  groups.get(m.threadId).messages.push(m)
+ }
+ return [...groups.values()].map(g=>({...g,title:g.first.chatTitle||g.first.content.slice(0,52),pinned:!!g.first.chatPinned})).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.messages.at(-1).created_at-a.messages.at(-1).created_at)
+}
+function threadMenu(){
+ const groups=chatGroups()
+ if(!groups.some(g=>g.id===threadId))groups.unshift({id:threadId,title:'New conversation'})
+ return '<div class="threadPicker">'+button('History','openChats()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'</div>'
+}
+function openChats(){
+ if(chatBusy||locked)return
+ const d=document.createElement('dialog')
+ d.className='chatLibrary'
+ d.innerHTML='<header><b>Chat history</b><button aria-label="Close history">Close</button></header><input type=search placeholder="Search titles and messages" aria-label="Search chats"><section></section>'
+ document.body.append(d)
+ d.onclose=()=>d.remove()
+ d.querySelector('button').onclick=()=>d.close()
+ const input=d.querySelector('input'),results=d.querySelector('section')
+ function draw(){
+  results.replaceChildren()
+  const q=input.value.trim().toLowerCase()
+  for(const g of chatGroups()){
+   const match=q&&g.messages.find(m=>m.content.toLowerCase().includes(q))
+   if(!match&&!g.title.toLowerCase().includes(q))continue
+   const row=document.createElement('div')
+   results.append(row)
+   function control(name,fn){
+    const b=document.createElement('button')
+    b.textContent=name;b.onclick=fn;row.append(b);return b
+   }
+   const title=control(g.title,()=>{d.close();if(g.id!==threadId)switchThread(g.id)})
+   const preview=document.createElement('small')
+   const text=(match||g.messages.at(-1)).content
+   preview.textContent=text.slice(Math.max(0,text.toLowerCase().indexOf(q)-24)).slice(0,105)
+   title.append(preview)
+   function saveMeta(change){
+    if(locked||!d.isConnected)return
+    const first=chatGroups().find(x=>x.id===g.id)?.first
+    if(!first)return
+    Object.assign(first,change)
+    messageRows();persist()
+    document.querySelector('.threadPicker')?.replaceWith(document.createRange().createContextualFragment(threadMenu()))
+    draw()
+   }
+   control(g.pinned?'Unpin':'Pin',()=>saveMeta({chatPinned:!g.pinned}))
+   control('Rename',()=>{
+    row.replaceChildren()
+    const name=document.createElement('input')
+    name.value=g.title;name.maxLength=80;name.setAttribute('aria-label','Chat title');row.append(name)
+    const save=control('Save',()=>{if(name.value.trim())saveMeta({chatTitle:name.value.trim()})})
+    control('Cancel',draw)
+    name.onkeydown=e=>{if(e.key==='Enter')save.click()}
+    name.select()
+   })
+   control('Export',()=>file('DS-chat.md',g.messages.map(m=>'## '+(m.role==='user'?'You':'DS')+'\n\n'+m.content).join('\n\n'),'text/markdown'))
+  }
+  if(!results.childElementCount)results.textContent=q?'No matching chats.':'Start a conversation to see it here.'
+ }
+ input.oninput=draw
+ draw();d.showModal();input.focus()
+}
+async function chatMessageTool(i,b,copy){
+ const message=turns[i],field=$('#chatInput')
+ if(locked||!message||!field)return
+ if(copy){
+  try{await navigator.clipboard.writeText(message.content);b.textContent='Copied'}catch{b.textContent='Copy blocked'}
+  setTimeout(()=>b.textContent='Copy',2000)
+  return
+ }
+ if(chatBusy||field.value.trim()&&!await DSRuntime.review('Replace this unsent draft?'))return
+ if(!field.isConnected||locked||turns[i]!==message)return
+ field.value=message.content
+ delete field.dataset.spoken
+ field.focus()
+ $('#clipBar').textContent='Review and send as a new message. Your original stays in history.'
 }
 function relevantMemory(text,agenda=false){
  if(typeof data==='undefined')return ''
