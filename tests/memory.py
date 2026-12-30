@@ -16,6 +16,7 @@ with sync_playwright() as p:
   t.wait_for_selector('#unlock input')
   for i in t.locator('#unlock input').all():i.fill('test-only-12345678')
   t.locator('#unlock button').click()
+  t.locator('.dsMore summary').click()
   t.locator('.threadPicker').get_by_text('Memory',exact=True).click()
  open_panel()
  for fact,shared in [('Short sentences',False),('Solar project',True)]:

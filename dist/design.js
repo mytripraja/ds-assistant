@@ -54,7 +54,7 @@ function decorate(html){
   let n=0
   html=html.replace(/<div class=card><small>/g,()=>{const t=targets[n++];return t?'<div class=card><button class=metric onclick="go(\''+t+'\')" aria-label="Open '+t+'">'+symbol(t)+'</button><small>':'<div class=card><small>'})
  }
- return '<div class=topline><small>'+(Object.keys(sections).find(k=>sections[k].includes(page))||'Workspace').toUpperCase()+'</small>'+(cloudMode&&page==='Chat'&&typeof modeButton==='function'?modeButton():'')+'<button class=themeKey aria-label="Switch colour theme" onclick="switchTheme(this)">'+(document.body?.classList?.contains?.('light')?'☾':'☀')+'</button><button class=state onclick="go(\'Transfer\')">'+symbol('Transfer')+'<span data-sync>'+esc(canCloud()?cloudStatus:'Device only · Set up sync')+'</span></button></div>'+html
+ return '<div class=topline><small>'+(Object.keys(sections).find(k=>sections[k].includes(page))||'Workspace').toUpperCase()+'</small>'+(cloudMode&&page==='Chat'&&typeof modeButton==='function'?modeButton():'')+'<button class=themeKey aria-label="Switch colour theme" onclick="switchTheme(this)">'+(document.body?.classList?.contains?.('light')?'☾':'☀')+'</button><button class=state onclick="go(\'Transfer\')">'+symbol('Transfer')+'<span data-sync>'+esc(canCloud()?cloudStatus:'Device only · Set up sync')+'</span></button></div>'+html+(cloudMode&&page!=='Chat'?'<button class="dsFloat" aria-label="Open DS chat" onclick="go(&quot;Chat&quot;)">✦ Ask DS</button>':'')
 }
 function spendingWeek(){
  const entries=group('Expense')

@@ -29,6 +29,7 @@ with TemporaryDirectory() as folder, sync_playwright() as p:
  t.goto('https://assistant.deepusiva.com/#chat')
  for i in t.locator('#unlock input').all():i.fill('test-only-12345678')
  t.locator('#unlock button').click()
+ t.locator('.dsMore summary').click()
  t.locator('.threadPicker').get_by_text('File',exact=True).click()
  for f in sorted(root.iterdir()):
   t.get_by_label('Choose document').set_input_files(f)
@@ -43,6 +44,7 @@ with TemporaryDirectory() as folder, sync_playwright() as p:
  t.get_by_text('Test result').wait_for()
  assert calls[0]['readOnly'] and 'Private' not in str(calls) and 'Public excerpt' in str(calls)
  t.goto('https://deepusiva-business.pages.dev/')
+ t.locator('.dsMore summary').click()
  t.locator('#fileReader').click()
  t.get_by_label('Choose document').set_input_files(root/'test.pdf')
  t.get_by_text('File stays on this device',exact=False).wait_for()

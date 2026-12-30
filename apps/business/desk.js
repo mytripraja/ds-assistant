@@ -253,3 +253,16 @@ $('#projects').onclick=async()=>{
   showProjects(q=>api('projects',q),null)
  }catch{status.textContent='Refresh CRM to load projects.'}
 }
+
+if(typeof document!=='undefined'){
+ document.addEventListener('click',event=>{
+  for(const menu of document.querySelectorAll('.dsMore[open],.dsLauncher[open]')){
+   if(!menu.contains(event.target)||event.target.closest('button,a'))menu.open=false
+  }
+ })
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Escape')for(const menu of document.querySelectorAll('.dsMore[open],.dsLauncher[open]')){
+   menu.open=false;menu.querySelector('summary').focus()
+  }
+ })
+}

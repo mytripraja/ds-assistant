@@ -28,6 +28,7 @@ function voiceSettings(){
 function modeLabel(){return voiceMode.on?(voiceMode.session?'Conversation · Stop':'Hands-free on · Stop'):'Hands-free mode'}
 function modeButton(){return button(modeLabel(),'toggleMode()').replace('<button','<button data-mode aria-pressed="'+voiceMode.on+'"')}
 function updateModeButton(){
+ const dot=document.querySelector(".dsTalk");if(dot)dot.outerHTML=voiceDot()
  for(const btn of document.querySelectorAll('[data-mode]')){
   btn.textContent=modeLabel();btn.setAttribute('aria-pressed',voiceMode.on)
  }
@@ -217,4 +218,22 @@ function submitSpoken(text){
   disableMode();render();$('#clipBar').textContent='Conversation ended.';return
  }
  return askBrain(true,true)
+}
+
+function voiceDot(){
+ const active=voiceMode.on
+ return '<button type="button" class="dsTalk" aria-pressed="'+active+'" onclick="'+(active?'toggleMode()':'startContinuous()')+'"><i class="dsOrb" aria-hidden="true"></i>'+(active?'Stop':'Talk')+'</button>'
+}
+
+if(typeof document!=="undefined"&&document.addEventListener){
+ document.addEventListener('click',event=>{
+  for(const menu of document.querySelectorAll('.dsMore[open],.dsLauncher[open]')){
+   if(!menu.contains(event.target)||event.target.closest('button,a'))menu.open=false
+  }
+ })
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Escape')for(const menu of document.querySelectorAll('.dsMore[open],.dsLauncher[open]')){
+   menu.open=false;menu.querySelector('summary').focus()
+  }
+ })
 }

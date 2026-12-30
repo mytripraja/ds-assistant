@@ -398,3 +398,32 @@ dialog.fileReview{box-sizing:border-box;width:min(94vw,610px);max-height:90dvh;o
 .fileReview :is(details,section) button{max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-right:6px}
 main .threadPicker{flex-wrap:wrap}
 @media(max-width:650px){main .threadPicker select{min-width:120px}}
+
+.dsMore{position:relative;flex:none;margin:0;padding:0;border:none;background:transparent}
+.dsMore summary,.dsLauncher summary,.chatLibrary details summary{display:grid;place-items:center;min-width:44px;min-height:44px;list-style:none;cursor:pointer;border-radius:14px;font-weight:700;letter-spacing:2px}
+.dsMore summary:hover,.dsMore[open] summary,.chatLibrary details summary:hover{background:#899aba30}
+.dsMore summary::-webkit-details-marker,.dsLauncher summary::-webkit-details-marker{display:none}
+.dsMore[open]>div,.dsLauncher[open]>div{position:absolute;right:0;top:calc(100% + 6px);z-index:80;display:grid;gap:4px;width:min(246px,83vw);padding:12px;background:var(--panel,#fff);color:var(--ink,#102839);border:1px solid #8593ac55;border-radius:18px;box-shadow:0 14px 42px #09163335;max-height:60dvh;overflow:auto}
+.dsMore div b,.dsLauncher div b{padding:6px 10px}
+.dsMore div button,.dsMore div a,.dsLauncher div a{display:flex;align-items:center;gap:10px;background:none;color:inherit;padding:9px 12px;text-decoration:none;min-height:42px;border:none;border-radius:10px;font-size:15px}
+.dsMore div :is(button,a):hover,.dsLauncher div a:hover{background:#8d9cb42b}
+.dsFloat,.dsLauncher{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:12}
+main button.dsFloat,.dsLauncher summary{background:#104c49;color:#fff;border:1px solid #69dacf88;letter-spacing:normal;padding:0 18px;height:50px;border-radius:30px;box-shadow:0 5px 22px #10283935;font-weight:650}
+.dsLauncher[open]>div{top:auto;bottom:60px}
+.dsLauncher small{padding:0 10px 8px}
+.dsOrb{display:inline-block;width:32px;height:32px;flex:none;border-radius:50%;background:radial-gradient(ellipse at 30% 20%,#f2fffe 0%,#78f6e0 23%,transparent 57%),radial-gradient(ellipse at 70% 80%,#5942e2,#3cb7ef 73%);box-shadow:inset -2px -4px 7px #33449933,0 0 0 3px #54cfc51f;animation:dotDrift 6s ease-in-out infinite}
+@keyframes dotDrift{50%{transform:rotate(160deg) scale(.92)}}
+@media(prefers-reduced-motion:reduce){.dsOrb{animation:none!important}}
+main .composeBar button.dsTalk{display:inline-flex;align-items:center;gap:8px;padding:5px 11px 5px 6px;border-radius:30px;font-weight:650}
+.dsTalk[aria-pressed=true] .dsOrb{animation-duration:1.5s}
+.chatDesk:has([data-phase=record]) .dsOrb{box-shadow:0 0 0 5px #4edbc35c}
+main .threadPicker{flex-wrap:nowrap;gap:6px}
+.chatLibrary details{background:none;border:none;padding:0;margin:0}
+.chatLibrary details[open]{display:flex;flex-wrap:wrap}
+@media(max-width:850px){
+ main button.dsFloat{bottom:calc(79px + env(safe-area-inset-bottom));right:12px}
+ main .threadPicker select{min-width:0}
+ main .threadPicker>button{white-space:nowrap;font-size:13px;padding:6px 9px}
+ main .composeBar{flex-wrap:wrap}
+ main .composeBar .dsTalk{min-width:74px}
+}

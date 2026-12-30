@@ -152,8 +152,9 @@ try{
   await page.waitForSelector('#unlock input')
   for(const field of await page.locator('#unlock input').all())await field.fill('test-vault-only-3059')
   await page.locator('#unlock button').click()
+  await page.locator('.dsMore summary').click()
   await page.locator('.threadPicker').getByText('File',{exact:true}).click()
- }else await page.locator('#fileReader').click()
+ }else {await page.locator('.dsMore summary').click();await page.locator('#fileReader').click()}
  await picker.waitFor()
  assert.match(await read('invoice.png','image/png',png),/Invoice\s+425/i)
  assert.equal(chat.length,0)

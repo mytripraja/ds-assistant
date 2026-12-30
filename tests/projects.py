@@ -16,6 +16,7 @@ with sync_playwright() as p:
   t.wait_for_selector('#unlock input')
   for i in t.locator('#unlock input').all():i.fill('test-only-12345678')
   t.locator('#unlock button').click()
+  t.locator('.dsMore summary').click()
   t.locator('.threadPicker').get_by_text('Projects',exact=True).click()
  open_panel()
  t.evaluate("""()=>{
@@ -54,6 +55,7 @@ with sync_playwright() as p:
   return r.fulfill(path='apps/business/'+path)
  t.route('**/*',crm)
  t.goto('https://deepusiva-business.pages.dev/')
+ t.locator('.dsMore summary').click()
  t.locator('#projects').click()
  t.get_by_label('Move Call').select_option(label='Solar')
  t.get_by_text('Saved in Assistant',exact=False).wait_for()

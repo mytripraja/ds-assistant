@@ -464,7 +464,7 @@ function chatGroups(){
 function threadMenu(){
  const groups=chatGroups()
  if(!groups.some(g=>g.id===threadId))groups.unshift({id:threadId,title:'New conversation'})
- return '<div class="threadPicker">'+button('History','openChats()')+button('File','askFile()')+button('Web','openWebSearch()')+button('Memory','openMemory()')+button('Projects','openProjects()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'</div>'
+ return '<div class="threadPicker">'+button('History','openChats()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'<details class="dsMore"><summary aria-label="More chat tools" title="More chat tools">•••</summary><div><b>Chat tools</b>'+button('File','askFile()')+button('Web','openWebSearch()')+button('Memory','openMemory()')+button('Projects','openProjects()')+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+'</div></details></div>'
 }
 function openChats(){
  if(chatBusy||locked)return
@@ -501,8 +501,11 @@ function openChats(){
     document.querySelector('.threadPicker')?.replaceWith(document.createRange().createContextualFragment(threadMenu()))
     draw()
    }
-   control(g.pinned?'Unpin':'Pin',()=>saveMeta({chatPinned:!g.pinned}))
-   control('Rename',()=>{
+   const more=document.createElement('details')
+   more.innerHTML='<summary aria-label="Conversation actions">•••</summary>'
+   row.append(more)
+   more.append(control(g.pinned?'Unpin':'Pin',()=>saveMeta({chatPinned:!g.pinned})))
+   more.append(control('Rename',()=>{
     row.replaceChildren()
     const name=document.createElement('input')
     name.value=g.title;name.maxLength=80;name.setAttribute('aria-label','Chat title');row.append(name)
@@ -510,8 +513,8 @@ function openChats(){
     control('Cancel',draw)
     name.onkeydown=e=>{if(e.key==='Enter')save.click()}
     name.select()
-   })
-   control('Export',()=>file('DS-chat.md',g.messages.map(m=>'## '+(m.role==='user'?'You':'DS')+'\n\n'+m.content).join('\n\n'),'text/markdown'))
+   }))
+   more.append(control('Export',()=>file('DS-chat.md',g.messages.map(m=>'## '+(m.role==='user'?'You':'DS')+'\n\n'+m.content).join('\n\n'),'text/markdown')))
   }
   if(!results.childElementCount)results.textContent=q?'No matching chats.':'Start a conversation to see it here.'
  }
