@@ -393,3 +393,8 @@ dialog.fileReview{box-sizing:border-box;width:min(94vw,610px);max-height:90dvh;o
 .fileReview output{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 .fileReview section[hidden]{display:none}
 .fileReview section{padding:0;min-width:0}
+.fileReview input.shareFact{width:20px;height:20px;vertical-align:middle;margin:6px}
+.fileReview :is(details,section){overflow-wrap:anywhere}
+.fileReview :is(details,section) button{max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-right:6px}
+main .threadPicker{flex-wrap:wrap}
+@media(max-width:650px){main .threadPicker select{min-width:120px}}

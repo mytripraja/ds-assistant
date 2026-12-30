@@ -42,6 +42,19 @@ function message(m,target,test){
  provider.setAttribute('aria-label','Draft provider')
  for(const name of ['Gemini','Groq'])add(provider,'option',name)
  const note=add(assist,'p','')
+ add(assist,'button','Choose shared memory',async()=>{
+  try{
+   const facts=await api('shared-memory')
+   choices.replaceChildren()
+   note.textContent=facts.length?'Select a fact to insert it into the text for AI.':'Share a memory in DS Assistant → Chat → Memory first.'
+   for(const fact of facts)add(choices,'button',fact.category+' · '+fact.title,()=>{
+    quote.value+='\nBusiness context: '+fact.title
+    choices.replaceChildren()
+    note.textContent='Review or remove the added context before generating.'
+   })
+  }catch(e){note.textContent=e.message}
+ })
+ const choices=add(assist,'div','')
  const generate=add(assist,'button','Generate draft',async()=>{
   const original=input.value
   generate.disabled=true
