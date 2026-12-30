@@ -329,7 +329,7 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
   asking=true
   const returning=resume&&resume.source===e.source&&resume.origin===e.origin&&resume.until>Date.now()
   resume=null
-  const approved=returning||await DSRuntime.review('Allow '+e.origin+' to view shared memories, inboxes and ad reports, manage business contacts and request replies and ad changes until DS locks? CRM clicks and typing count toward the five-minute idle lock. Each send still requires your confirmation.')
+  const approved=returning||await DSRuntime.review('Allow '+e.origin+' to view shared project names, organize CRM records, view shared memories, inboxes and ad reports, manage business contacts and request replies and ad changes until DS locks? CRM clicks and typing count toward the five-minute idle lock. Each send still requires your confirmation.')
   asking=false
   if(here&&(!frame||frame.contentWindow!==e.source))return
   if(!approved||locked||!googleOK){
@@ -366,6 +366,7 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
   e.source.postMessage('ds-business-linked',e.origin,[channel.port2])
  })
  async function businessRequest(path,body){
+  if(path==='projects')return projectRequest(body,true)
   if(path==='shared-memory')return savedFacts(true).map(x=>({title:x.title,category:x.category}))
   if(path==='web-search')return api('search','POST',{query:body?.query})
   if(path==='file-review')return analyzeExcerpt(body)

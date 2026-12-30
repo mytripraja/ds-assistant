@@ -247,3 +247,9 @@ $('#webSearch').onclick=async()=>{
   openSearch(body=>api('web-search',body),body=>api('file-review',body))
  }catch{status.textContent='Web search unavailable. Refresh CRM.'}
 }
+$('#projects').onclick=async()=>{
+ try{
+  const {showProjects}=await import('./files/projects.js')
+  showProjects(q=>api('projects',q),null)
+ }catch{status.textContent='Refresh CRM to load projects.'}
+}

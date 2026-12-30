@@ -52,7 +52,7 @@ function newRecords(local,incoming){
   if(typeof x.key!=='string'){
    if(typeof x.title!=='string')reject('missing title')
    // A pending renewal may have only a month. Never invent a due date.
-   const pending=x.kind==='Task'&&(x.date===''||x.date==null)
+   const pending=['Memory','Task'].includes(x.kind)&&(x.date===''||x.date==null)
    if(!pending&&!(typeof x.date==='string'&&/^\d{4}-\d\d-\d\d$/.test(x.date)))reject('missing or invalid date')
   }
   if(x.kind==='Account'&&!['Email','Bank','WhatsApp'].includes(x.channel))reject('unknown account channel')

@@ -464,7 +464,7 @@ function chatGroups(){
 function threadMenu(){
  const groups=chatGroups()
  if(!groups.some(g=>g.id===threadId))groups.unshift({id:threadId,title:'New conversation'})
- return '<div class="threadPicker">'+button('History','openChats()')+button('File','askFile()')+button('Web','openWebSearch()')+button('Memory','openMemory()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'</div>'
+ return '<div class="threadPicker">'+button('History','openChats()')+button('File','askFile()')+button('Web','openWebSearch()')+button('Memory','openMemory()')+button('Projects','openProjects()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'</div>'
 }
 function openChats(){
  if(chatBusy||locked)return
@@ -771,8 +771,74 @@ function openMemory(){
  saveBtn.onclick=()=>{
   const title=field.value.trim()
   if(!title){status.textContent='Enter a memory first.';return}
-  changeFact(editing,{kind:'Memory',id:editing?.id||crypto.randomUUID(),category:category.value,title,crm:share.checked,updated_at:Date.now()})
+  changeFact(editing,{kind:'Memory',date:day,id:editing?.id||crypto.randomUUID(),category:category.value,title,crm:share.checked,updated_at:Date.now()})
  }
  d.onclose=()=>d.remove()
  history();draw();d.showModal()
+}
+
+// Folder membership is independent of the original item and its reminders.
+function projectIndex(crm=false){
+ const folders=data.filter(x=>x.kind==='Project'&&(!crm||x.shared===true))
+ const ids=new Set(folders.map(x=>x.id))
+ const links=new Map()
+ for(const x of data.filter(x=>x.kind==='ProjectLink').sort((a,b)=>a.updated_at-b.updated_at||a.id.localeCompare(b.id)))links.set(x.ref,x.folder)
+ const items=[]
+ function item(ref,type,title,detail=''){
+  const folder=links.get(ref)
+  if(crm&&folder&&!ids.has(folder)&&data.some(x=>x.kind==='Project'&&x.id===folder))return
+  items.push({ref,type,title,detail,folder:ids.has(folder)?folder:''})
+ }
+ if(!crm)for(const g of chatGroups())item('chat:'+g.id,'Chat',g.title,g.messages.length+' messages')
+ for(const x of data){
+  const business=x.kind==='CRM'||x.kind==='BusinessContact'
+  if(!business&&(crm||!['Task','Event','Document','Memo'].includes(x.kind)))continue
+  item('record:'+x.id,business?x.module||'contacts':x.kind,x.title,[x.due||x.date,x.time,x.stage,x.done?'Done':''].filter(Boolean).join(' · '))
+ }
+ return {folders:folders.map(({id,title,shared})=>({id,title,shared})),items}
+}
+async function projectRequest(q={},crm=false){
+ if(locked)throw Error('Unlock Assistant first.')
+ const state=projectIndex(crm)
+ if(!q.op)return state
+ const folder=state.folders.find(x=>x.id===q.id)
+ const title=String(q.title||'').trim().slice(0,64)
+ const before=data
+ const record={id:crypto.randomUUID(),date:day,updated_at:Date.now()}
+ if(q.op==='move'){
+  const item=state.items.find(i=>i.ref===q.ref)
+  if(!item||item.folder!==q.from||(!folder&&q.id!==''))throw Error('Item changed. Refresh projects.')
+  const matches=x=>x.kind==='ProjectLink'&&x.ref===item.ref
+  const old=data.filter(matches)
+  const link={...record,kind:'ProjectLink',title:'Folder membership',ref:item.ref,folder:q.id}
+  if(old.length){
+   link.id=old[0].id
+   link.updated_at=Math.max(record.updated_at,...old.map(x=>x.updated_at+1))
+  }
+  data=[...data.filter(x=>!matches(x)),link]
+ }else if(q.op==='create'||(!crm&&q.op==='rename'&&folder)){
+  if(!title||state.folders.some(f=>f.id!==folder?.id&&f.title.toLowerCase()===title.toLowerCase()))throw Error('Choose a unique project name.')
+  if(q.op==='create')data=[...data,{...record,kind:'Project',title,shared:crm||q.shared===true}]
+  else data=data.map(x=>x.id===folder.id?{...x,title,shared:q.shared===true,updated_at:record.updated_at}:x)
+ }else if(!crm&&folder&&q.op==='remove'){
+  data=data.filter(x=>x.id!==q.id&&!(x.kind==='ProjectLink'&&x.folder===q.id))
+ }else throw Error('Refresh projects and try again.')
+ const changed=data
+ try{
+  validateVaultRows(data.filter(x=>x.kind==='ProjectLink'||x.kind==='Project'))
+  if(!await persist())throw Error('Save failed. Check Devices.')
+ }catch(e){if(data===changed)data=before;throw e}
+ return projectIndex(crm)
+}
+async function openProjects(){
+ if(locked||chatBusy)return
+ if(voiceMode.on)disableMode()
+ try{
+  const {showProjects}=await import('/files/projects.js')
+  if(!locked)showProjects(q=>projectRequest(q),ref=>{
+   if(ref.startsWith('chat:'))return switchThread(ref.slice(5))
+   const row=data.find(x=>x.id===ref.slice(7))
+   if(row)go(({Task:'Tasks',Document:'Documents',Event:'Planner',Memo:'Notes'})[row.kind]||'Connections')
+  })
+ }catch{statusText('Refresh Assistant to load projects.')}
 }
