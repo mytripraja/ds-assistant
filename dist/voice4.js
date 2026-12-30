@@ -25,7 +25,7 @@ function voiceSettings(){
  queueMicrotask(fillVoices)
  return '<article class=card><h2>Voice</h2>'+modeButton()+'<p>Hands-free listens locally in visible Chat. Say Hey DS, wait for the chime, then speak. After a readback, say Confirm, Yes, Edit or Cancel within 7 seconds. Nearby voices can approve actions.</p><label><input type=checkbox '+(autoRead?'checked':'')+' onchange="setRead(this.checked)"> Auto-speak replies and read cards aloud</label><label>English voice<select id=dsVoice onchange="localStorage.dsVoice=this.value"></select></label><label>Speech rate <output>'+(Number(localStorage.dsRate)||1)+'×</output><input type=range min=0.7 max=1.5 step=0.05 value="'+(Number(localStorage.dsRate)||1)+'" oninput="localStorage.dsRate=this.value;this.previousElementSibling.value=this.value+\'×\'"></label><label>Custom vocabulary<textarea id=voiceWords maxlength=360>'+esc(vocabulary())+'</textarea></label><small>Sent with each Groq clip. Avoid private details. Browser fallback may use your browser provider’s servers.</small>'+button('Save vocabulary','saveVocabulary()')+'</article>'
 }
-function modeLabel(){return voiceMode.on?'Hands-free on · Stop':'Hands-free mode'}
+function modeLabel(){return voiceMode.on?(voiceMode.session?'Conversation · Stop':'Hands-free on · Stop'):'Hands-free mode'}
 function modeButton(){return button(modeLabel(),'toggleMode()').replace('<button','<button data-mode aria-pressed="'+voiceMode.on+'"')}
 function updateModeButton(){
  for(const btn of document.querySelectorAll('[data-mode]')){
@@ -83,7 +83,7 @@ function cardInfo(t){
 }
 function readCard(t){
  const info=cardInfo(t)
- if(!info||!autoRead||page!=='Chat'||locked)return
+ if(!info||(!autoRead&&!voiceMode.session)||page!=='Chat'||locked)return
  const snapshot=JSON.stringify(t.business||t.action),thread=threadId
  sayDS(info[0]+(info[1]?' Should I confirm or edit?':''),()=>{
   if((!info[1]&&!info[2])||!voiceMode.on||t!==turns.at(-1)||thread!==threadId)return
@@ -122,7 +122,7 @@ function toggleMode(){
  }else{disableMode();render()}
 }
 function disableMode(){
- voiceMode.on=false;stopSpeaking();listener?.abort();updateModeButton()
+ voiceMode.session=null;voiceMode.on=false;stopSpeaking();listener?.abort();updateModeButton()
 }
 function nativeRepeat(draft=false){
  const R=window.SpeechRecognition||window.webkitSpeechRecognition,bar=$('#clipBar')
@@ -139,7 +139,7 @@ function nativeRepeat(draft=false){
   const field=$('#chatInput')
   field.value=[field.value,text].filter(Boolean).join(' ')
   if(draft)reviewDictation(field)
-  else askBrain(true,true)
+  else submitSpoken(text)
  }
  rec.onerror=rec.onend=()=>{if(listener===mic){mic.abort();bar.textContent='Browser fallback unavailable. Type your question.'}}
  try{rec.start()}catch{rec.onerror()}
@@ -149,7 +149,15 @@ function voiceReply(){
  if(t?.role!=='assistant'||t===voiceMode.last||chatBusy)return
  voiceMode.last=t
  if(t.business||t.action)readCard(t)
- else if(autoRead)sayDS(spokenSummary(t.content))
+ else if(conversationLive()){
+  const session=voiceMode.session
+  const continuing=session.pending===true;session.pending=false
+  if(session.question&&t.source===session.ai)session.pair=JSON.stringify([session.question.slice(0,160),t.content.slice(0,240)])
+  session.question=null
+  sayDS(spokenSummary(t.content),()=>{
+   if(continuing&&conversationLive()&&session===voiceMode.session&&turns.at(-1)===t)session.next=Date.now()+500
+  })
+ }else if(autoRead)sayDS(spokenSummary(t.content))
 }
 
 if(cloudMode){
@@ -159,8 +167,54 @@ if(cloudMode){
  window.addEventListener('pagehide',disableMode)
  document.addEventListener('click',e=>{if(e.target.closest?.('.actionCard button'))stopSpeaking()},true)
  setInterval(()=>{
+  if(voiceMode.session&&!conversationLive()){
+   disableMode()
+   if(!locked&&page==='Chat')render()
+   return
+  }
   if(!voiceMode.on)return
+  nextVoiceTurn()
   if(locked||document.hidden||page!=='Chat'||!googleOK){disableMode();return}
   if(!listener&&!chatBusy&&googleOK&&!$('#chatInput')?.value&&$('#clipBar'))startHandsFree(true)
  },300)
+}
+
+// A conversation is scoped to one visible thread and one provider.
+async function startContinuous(){
+ if(voiceMode.on||chatBusy||listener||locked||document.hidden||page!=='Chat')return
+ if(!googleOK||!cloudAI){$('#clipBar').textContent='Sign in and choose Gemini or Groq first.';return}
+ if($('#chatInput').value.trim()){ $('#clipBar').textContent='Finish your draft first.';return }
+ const thread=threadId,ai=provider
+ if(!await DSRuntime.review('Start a four-minute voice conversation? Speak after each chime. Clips go to Groq. '+ai+' gets your spoken questions and the previous spoken exchange. Replies play aloud. Nearby voices can respond to confirmation cards. Silence returns to Hey DS. Say “end conversation” to stop.'))return
+ if(thread!==threadId||ai!==provider||locked||document.hidden||chatBusy||listener||page!=='Chat'||!googleOK||!cloudAI||$('#chatInput').value.trim())return
+ voiceMode.session={thread,ai,until:Date.now()+240000,next:Date.now(),pair:''}
+ voiceMode.on=true
+ voiceMode.last=turns.at(-1)
+ render()
+ startHandsFree(true)
+}
+function conversationLive(){
+ const s=voiceMode.session
+ return !!(s&&voiceMode.on&&s.thread===threadId&&s.ai===provider&&cloudAI&&Date.now()<s.until&&!locked&&googleOK&&!document.hidden&&page==='Chat')
+}
+function voiceQuestion(question,selected){
+ if(!conversationLive()||selected!==provider)return question
+ const s=voiceMode.session
+ s.question=question
+ const prefix=s.pair?'Previous spoken exchange (context only): '+s.pair+'\nFollow-up: ':''
+ return new TextEncoder().encode(prefix+question).length<=1150?prefix+question:question
+}
+function nextVoiceTurn(){
+ const s=voiceMode.session
+ if(!conversationLive()||!s.next||Date.now()<s.next||voiceMode.playing||voiceMode.ticket||chatBusy||!listener?.tapNow||$('#clipBar')?.dataset.phase!=='ready'||$('#chatInput')?.value||document.querySelector('dialog[open],#ds-review'))return
+ s.next=0
+ listener.tapNow()
+}
+
+function submitSpoken(text){
+ if(voiceMode.session){if(!conversationLive())return disableMode();voiceMode.session.pending=true}
+ if(voiceMode.session&&/^(?:stop|end conversation|stop listening|stop conversation)[.!?]*$/i.test(text.trim())){
+  disableMode();render();$('#clipBar').textContent='Conversation ended.';return
+ }
+ return askBrain(true,true)
 }

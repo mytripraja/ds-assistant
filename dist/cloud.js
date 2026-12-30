@@ -293,6 +293,7 @@ function cloudSwitch(){
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
 async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false){
  const question=message,activeThread=threadId,include=!voiceOnly&&!!$('#includeReply')?.checked
+ if(voiceOnly&&typeof voiceQuestion==='function')message=voiceQuestion(question,selected)
  const context=include?currentRecords(question):[]
  const readOnly=!DSRuntime.allowProposals(question)
  const preview=context.length?'\n\nSaved DS records: '+JSON.stringify(context):''
@@ -443,6 +444,7 @@ function receiveMessages(records){
 async function switchThread(id){
  if(chatBusy||locked||turns.some(t=>t.action?.state==='pending'))return
  if($('#chatInput')?.value.trim()&&!await DSRuntime.review('Discard this unsent message?'))return
+ if(typeof voiceMode!=="undefined"&&voiceMode.session)disableMode()
  stopAudio()
  const all=[...otherMessages,...turns]
  threadId=id||crypto.randomUUID()
