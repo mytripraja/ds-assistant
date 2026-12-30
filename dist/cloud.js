@@ -459,7 +459,7 @@ function chatGroups(){
 function threadMenu(){
  const groups=chatGroups()
  if(!groups.some(g=>g.id===threadId))groups.unshift({id:threadId,title:'New conversation'})
- return '<div class="threadPicker">'+button('History','openChats()')+button('File','askFile()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'</div>'
+ return '<div class="threadPicker">'+button('History','openChats()')+button('File','askFile()')+button('Web','openWebSearch()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'</div>'
 }
 function openChats(){
  if(chatBusy||locked)return
@@ -665,4 +665,11 @@ async function askFile(){
   const {openReader}=await import('/files/reader.js')
   if(!locked&&page==='Chat')openReader(analyzeExcerpt)
  }catch{statusText('File reader unavailable. Refresh DS and try again.')}
+}
+
+async function openWebSearch(){
+ try{
+  const {openSearch}=await import('/files/search.js')
+  if(!locked)openSearch(body=>api('search','POST',body),analyzeExcerpt)
+ }catch{statusText('Web search unavailable. Refresh DS.')}
 }

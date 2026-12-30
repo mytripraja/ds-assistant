@@ -1,3 +1,4 @@
+import {search} from './search.mjs'
 import {whatsapp,advertising} from './channels.mjs'
 import {desk} from './desk.mjs'
 import {limiter} from '../workers/api/routes/limits.mjs'
@@ -18,7 +19,7 @@ export default {
   if(request.url.split('?')[0]===callback&&request.method==='GET')return landing()
   const meta=pathname.match(/^\/api\/meta\/(start|finish|disconnect|verify|accounts|inbox|reply|advertising|subscription|verification)$/)?.[1]
   if(pathname==='/api/health'&&request.method==='GET')return health()
-  const extra=['/api/metric','/api/notify'].includes(pathname)
+  const extra=['/api/search','/api/metric','/api/notify'].includes(pathname)
   const routes={'/api/leads':['GET','POST'],'/api/claim':['POST'],'/api/push':['POST'],'/api/speech':['POST'],'/api/session':['POST','DELETE'],'/api/config':['GET'],'/api/status':['GET'],'/api/chat':['POST'],'/api/vault':['GET','PUT']}
   const service=pathname.match(/^\/api\/services\/(WhatsApp|Facebook|Instagram|MetaAds|AdsCheck|Notion)$/)?.[1]
   const social=pathname==='/api/social'
@@ -56,6 +57,7 @@ export default {
   if(meta||service||social||extra){
    if(upstream.status>=500||upstream.status===429)return Response.json({error:'DS verification temporarily unavailable. Retry shortly.'},{status:upstream.status})
    if(!upstream.ok||!token)return Response.json({error:'Sign in to DS as owner first.'},{status:401})
+   if(pathname==='/api/search')return search(request)
    if(meta==='subscription'){
     let state='Unknown'
     try{

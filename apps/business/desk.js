@@ -228,3 +228,9 @@ $('#fileReader').onclick=async()=>{
   openReader(body=>api('file-review',body))
  }catch{status.textContent='File reader unavailable. Refresh CRM.'}
 }
+$('#webSearch').onclick=async()=>{
+ try{
+  const {openSearch}=await import('./files/search.js')
+  openSearch(body=>api('web-search',body),body=>api('file-review',body))
+ }catch{status.textContent='Web search unavailable. Refresh CRM.'}
+}
