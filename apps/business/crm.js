@@ -107,7 +107,25 @@ function edit(x,convert=false){
   }catch(e){msg.textContent=e.message;submit.disabled=false}
  }
 }
-function dashboard(){
+function dashboard(home){
+ if(home){
+  const focus=el(list,'section','','salesFocus')
+  const now=new Date()
+  const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-')
+  const pending=records('activities').filter(x=>x.stage!=='Completed')
+  const dated=pending.filter(x=>x.due).sort((a,b)=>a.due.localeCompare(b.due))
+  const next=dated[0]||pending[0]
+  el(focus,'small',next?'NEXT FOLLOW-UP':'GET STARTED')
+  if(next){
+   const when=!next.due?'No due date':next.due<today?'Overdue · '+next.due:next.due===today?'Due today':next.due
+   btn(focus,next.title+' →',()=>detail(next),'nextItem')
+   el(focus,'p',[when,byId(next.related)?.title].filter(Boolean).join(' · '))
+  }else el(focus,'h2','Add a lead or plan your next follow-up')
+  const tools=el(focus,'div','','tools')
+  for(const [module,title] of [['leads','+ New lead'],['activities','+ Follow-up'],['deals','+ New deal']])
+   btn(tools,title,()=>edit({module}),module==='leads'?'primary':'')
+ }
+
  const deals=records('deals'),openDeals=deals.filter(x=>!['Won','Lost'].includes(x.stage))
  const cards=el(list,'div','','metrics')
  for(const [label,value,route] of [
@@ -202,5 +220,5 @@ export async function crmView(view,current){
  rows=result
  $('#status').textContent=demo?'Sample workspace · No live actions':'DS vault · '+rows.length+' CRM records'
  if(config[view])moduleView(view)
- else dashboard()
+ else dashboard(view==='home')
 }

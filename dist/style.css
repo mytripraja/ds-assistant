@@ -427,3 +427,9 @@ main .threadPicker{flex-wrap:nowrap;gap:6px}
  main .composeBar{flex-wrap:wrap}
  main .composeBar .dsTalk{min-width:74px}
 }
+main .intro .startGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:min(100%,490px);margin:auto}
+main .intro .startGrid button{margin:0;text-align:left;min-width:0;padding:13px 16px;border-radius:16px;white-space:normal;line-height:1.35}
+main .startGrid small{display:block;color:inherit;opacity:.82;margin-top:4px;font-weight:400}
+main .startGrid button:hover{border-color:#28b69f}
+@media(max-width:520px){main .intro .startGrid button{padding:10px;font-size:14px}main .startGrid small{font-size:12px}}
+@media(max-height:740px){main .chatDesk .intro:before,main .startGrid small{display:none}}

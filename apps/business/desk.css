@@ -110,3 +110,9 @@ body:has(.sample) .dsLauncher{bottom:76px}
  nav a{font-size:14px}
  #start button{width:100%}
 }
+.salesFocus{padding:20px;background:linear-gradient(110deg,#dbf6ef,#e7f1ff);border-radius:16px;margin-bottom:16px}
+.salesFocus small{font-weight:750;color:#07675f;letter-spacing:.12em}
+.salesFocus .nextItem{display:block;background:transparent;color:#102b40;font-size:clamp(18px,2vw,24px);font-weight:700;text-align:left;border:0;padding:4px 0;overflow-wrap:anywhere;white-space:normal;max-width:100%}
+.salesFocus .nextItem:hover{text-decoration:underline}
+.salesFocus p{margin:0 0 14px;color:#41566c}
+@media(max-width:520px){.salesFocus{padding:14px}.salesFocus .tools{gap:5px}.salesFocus .tools button{font-size:12px;padding:6px}}
