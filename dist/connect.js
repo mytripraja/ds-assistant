@@ -172,17 +172,18 @@ function replyTime(text){
  if(when.time)return when
 }
 function needsTaskTime(a){
- return a?.state==='draft'&&['Task','Event'].includes(a.record?.kind)&&a.record.date&&!a.record.time
+ return a?.state==='draft'&&['Task','Event','Alarm'].includes(a.record?.kind)&&a.record.date&&!a.record.time
 }
 function applyTimeReply(text){
  const when=replyTime(text)
  if(!when)return false
  const t=turns.at(-1),a=t?.action
- if(a?.state!=='draft'||!['Task','Event'].includes(a.record.kind)||turns.at(-2)?.action?.state==='draft')return false
+ if(a?.state!=='draft'||!['Task','Event','Alarm'].includes(a.record.kind)||turns.at(-2)?.action?.state==='draft')return false
  const r=a.record
  const fields=$('[data-action="'+(turns.length-1)+'"]')?.querySelectorAll('input')
  const title=fields?.[0]?.value.trim()??r.title
- const date=when.date||fields?.[1]?.value||r.date
+ let date=when.date||fields?.[1]?.value||r.date
+ if(r.kind==='Alarm'&&a.autoDay&&!when.date&&date===day&&when.time<=new Date().toTimeString().slice(0,5))date=offsetDate(day,1)
  if(!title||!date||r.exactDate&&date!==r.date)return false
  Object.assign(r,{title,date,time:when.time})
  a.editing=false;a.error=''
@@ -201,6 +202,10 @@ async function askBrain(spoken=false,voiceOnly=false){
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
  if(cloudMode&&applyTimeReply(s))return
+ if(cloudMode&&/^(?:hey ds[, ]+)?(?:(?:please |can you )?(?:open |launch |control )?(?:google home|alexa|smart home)\b|(?:turn|switch) (?:on|off) (?:the |my )?(?:[a-z]+ ){0,3}(?:lights?|bulbs?|fans?|plugs?|tv|ac|switches?)\b)/i.test(s)){
+  turns.push({role:'user',content:s},{role:'assistant',content:'Choose Google Home or Alexa to finish in the device app. No device has changed.',phoneTools:true})
+  updateChat();return
+ }
  const social=cloudMode&&typeof socialQuestion==='function'&&socialQuestion(s)
  if(social){
   turns.push({role:'user',content:s},{role:'assistant',content:social,socialCheck:true})
@@ -215,7 +220,7 @@ async function askBrain(spoken=false,voiceOnly=false){
  const direct=cloudMode&&explicitDraft(input.replace(/^(?:can|could|would) you (?:please )?(?=(?:add|create|set|schedule|remind)\b)/i,''))
  if(direct){
   for(const action of [direct].flat()){
-   const content=needsTaskTime(action)?'What time should I remind you?':action.calendar?'Review your Google Calendar event.':action.record.kind==='Task'?'Review your task.':'Review your '+recordLabel(action.record)+'.'
+   const content=needsTaskTime(action)?'What time should I remind you?':action.record.kind==='Alarm'?'Save this alarm in Planner? Finish in Clock to activate it.':action.calendar?'Review your Google Calendar event.':action.record.kind==='Task'?'Review your task.':'Review your '+recordLabel(action.record)+'.'
    turns.push({role:'assistant',content,action})
   }
   updateChat()

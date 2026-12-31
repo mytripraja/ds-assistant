@@ -261,9 +261,9 @@ async function openAlarm(id){
  if(typeof Phone!=='undefined'&&await DSRuntime.review('Open Clock for the next occurrence of '+x.time+'? Check the repeat settings.'))Phone.alarm(...x.time.split(':').map(Number))
 }
 function handoffs(){
- return '<h2>Calls and alarms</h2><p>Review before dialing. DS cannot answer incoming calls. Calendar files require import. Android Clock opens from the installed APK.</p>'+
+ return '<h2>Calls and alarms</h2><p>Review before dialing. DS cannot answer incoming calls. Calendar files require import. Android Clock requires DS Phone or the DS Android app.</p>'+
  group('Callback').map(x=>item(x,x.date,act('Open dialer','openDial',x))).join('')+
- group('Alarm').map(x=>item(x,x.date+' · '+x.time,act('Calendar','eventDate',x)+(typeof Phone!=='undefined'?act('Open Clock','openAlarm',x):''))).join('')
+ group('Alarm').map(x=>item(x,x.date+' · '+x.time,act('Calendar','eventDate',x)+(typeof Phone!=='undefined'?act('Open Clock','openAlarm',x):typeof phoneAlarmLink==='function'?phoneAlarmLink(x):''))).join('')
 }
 function messageLink(channel,to,body){
  if(channel==='Email'&&/^[\w.+-]+@[\w.-]+\.[a-z]+$/i.test(to))return 'mailto:'+to+'?body='+encodeURIComponent(body)

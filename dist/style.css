@@ -440,3 +440,6 @@ main .startGrid button:hover{border-color:#28b69f}
 #socialResults [data-state=attention]{border-inline-start-color:#e5a33b}
 #socialResults p{font-size:14px;line-height:1.5;white-space:pre-line;margin:6px 0}
 #socialResults button{min-height:44px;margin:6px 6px 0 0}
+.phoneLink{display:inline-flex;align-items:center;border:1px solid var(--border);min-height:44px;padding:0 14px;border-radius:14px;color:inherit;font-weight:600;text-decoration:none;margin:4px}
+#igProfiles section{margin:12px 0;border-top:1px solid var(--border);padding:10px 0;overflow-wrap:anywhere}
+#igProfiles button{margin:8px}

@@ -66,9 +66,60 @@ function metaPreference(primary=false){
 function syncMetaChoice(checked){
  for(const input of document.querySelectorAll('[data-meta-choice]'))input.checked=checked
 }
+function phoneLink(path,label){
+ return '<a class="phoneLink" href="intent://review/'+path+'#Intent;scheme=dsphone;package=app.ds.handoff;end">'+label+'</a>'
+}
+function phoneTools(){
+ return '<section class=metaPanel><strong>Phone and smart home</strong><small>Android · Install DS Phone first. Choose a device and finish in its app. DS cannot verify device state.</small><div>'+button('New alarm',"newPhoneAlarm()")+phoneLink('google','Google Home')+phoneLink('alexa','Alexa')+'</div></section>'
+}
+function newPhoneAlarm(){
+ go('Chat')
+ const field=$('#chatInput')
+ if(!field.value.trim()){field.value='Set an alarm';askBrain()}
+}
+function phoneAlarmLink(r){
+ if(!/^\d{4}-\d\d-\d\d$/.test(r.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time))return ''
+ const target=new Date(r.date+'T'+r.time)
+ if(!(target>Date.now()))return 'Alarm time has passed.'
+ return phoneLink('alarm/'+r.date+'/'+r.time.replace(':',''),'Open Android Clock')+'<small>Requires DS Phone. Clock supports the next occurrence only. Check the time in Clock.</small>'
+}
+async function instagramProfiles(){
+ const panel=$('#igProfiles')
+ if(!panel||locked)return
+ panel.textContent='Checking Pages…'
+ try{
+  const {accounts,more}=await api('meta/accounts','POST',{})
+  if(locked||!panel.isConnected)return
+  panel.textContent=accounts.length?(more?'First 25 shared Pages':''):'No Pages shared. Use Connect Meta to share a linked Page.'
+  for(const p of accounts){
+   const row=document.createElement('section')
+   const ig=p.instagram
+   row.textContent=p.name+' · '+(ig?(ig.name?'@'+ig.name:ig.id):p.unknown?'Check Instagram permissions':'No professional profile visible')
+   panel.append(row)
+   if(!ig||!p.available)continue
+   const b=document.createElement('button'),out=document.createElement('div')
+   b.textContent='View inbox';b.type='button';row.append(b,out)
+   b.onclick=async()=>{
+    if(locked)return
+    b.disabled=true;out.textContent='Reading inbox…'
+    try{
+     const {messages}=await api('meta/inbox','POST',{page:p.id,instagram:ig.id,channel:'Instagram'})
+     if(locked||!out.isConnected)return
+     out.textContent=messages.length?'Latest messages · Reply in CRM under Social inbox':'No recent conversations returned for this profile.'
+     for(const m of messages){
+      const line=document.createElement('p')
+      line.textContent=(m.name||'Instagram')+' · '+m.text
+      out.append(line)
+     }
+    }catch(e){out.textContent=e.message}
+    finally{b.disabled=false}
+   }
+  }
+ }catch(e){panel.textContent=e.message}
+}
 function connections(){
- return opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label class=connectionChoice><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
- '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong><details><summary>WhatsApp webhook setup</summary><p>Callback URL · https://assistant.deepusiva.com/api/whatsapp/webhook</p><button type=button onclick="copyWebhookToken(this)">Copy private verification token</button><p>Paste only into the WhatsApp webhook settings for DeepuSiva Connect and subscribe to messages.</p></details><button type=button onclick="openCRMHere()">Use CRM in this tab</button><button type=button onclick="openDSBusiness()">Open DS Business ↗</button><a href="/desk/">Use the integrated inbox</a>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('Connect Meta Ads','metaLogin(true,undefined,this,true)')+button('End Meta session' ,'metaLogin(false)')+'</div><small id=metaInfo role=status>Facebook and Instagram use Connect Meta. Ads has a separate login. WhatsApp uses the business number below.</small><button id=checkSocial onclick="checkSocial()">Check connections</button><div id=socialResults aria-live=polite></div></section>'+
+ return phoneTools()+opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label class=connectionChoice><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
+ '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong><details><summary>Instagram profiles</summary><p>Use Connect Meta to share each Facebook Page linked to a Business or Creator profile. Reconnecting replaces the current login, so include existing Pages too.</p><button type=button onclick="instagramProfiles()">Show Instagram profiles</button> <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer">Open personal Instagram ↗</a><small>Personal inboxes are available only in Instagram.</small><div id=igProfiles></div></details><details id=waSetup><summary>WhatsApp webhook setup</summary><p>Callback URL · https://assistant.deepusiva.com/api/whatsapp/webhook</p><button type=button onclick="copyWebhookToken(this)">Copy private verification token</button><p>Paste only into the WhatsApp webhook settings for DeepuSiva Connect and subscribe to messages.</p></details><button type=button onclick="openCRMHere()">Use CRM in this tab</button><button type=button onclick="openDSBusiness()">Open DS Business ↗</button><a href="/desk/">Use the integrated inbox</a>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('Connect Meta Ads','metaLogin(true,undefined,this,true)')+button('End Meta session' ,'metaLogin(false)')+'</div><small id=metaInfo role=status>Facebook and Instagram use Connect Meta. Ads has a separate login. WhatsApp uses the business number below.</small><button id=checkSocial onclick="checkSocial()">Check connections</button><div id=socialResults aria-live=polite></div></section>'+
  '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Set META_APP_SECRET for business login. Select one Page linked to a professional Instagram account. Ad reports require ads_read.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
   const g=grants.get(name)
   const active=g?.until>Date.now()
@@ -199,7 +250,7 @@ function chatTool(label,path,action){
 function simpleChat(){
  const last=turns.at(-1)
  const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include chat and records · Preview first</label>'
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome=`<div class=intro><h2>What can I help with?</h2>
  <div class=startGrid>
  <button onclick="go('Today')"><b>My day</b><small>Tasks and routines</small></button>
@@ -217,11 +268,13 @@ function fillQuestion(s){
  field.focus()
 }
 function socialQuestion(text){
+ if(/\b(?:instagram|insta)\b/i.test(text)&&/\b(?:second|another|other|multiple)\b/i.test(text)&&/\b(?:connect|handle|manage|profile|account)\b/i.test(text))return 'Open Connections and choose Instagram profiles. Share all linked Facebook Pages through Connect Meta to see your Business or Creator profiles.'
  if(/^(?:please )?(?:open|connect|check) (?:my )?(?:face ?book|instagram|whats ?app|meta ?ads)[.!?]*$/i.test(text))return ''
  const q=text.toLowerCase().replace(/face book/g,'facebook').replace(/whats? app/g,'whatsapp').replace(/\s+/g,' ')
  if(!/\b(facebook|fb|instagram|insta|whatsapp|meta)\b/.test(q))return ''
  if(!/\b(can|could|do|are|is|check|why|connect|connected|connection|handle|handel|manage|access)\b/.test(q)||/\b(send|publish|draft|schedule|create|delete|pause|activate)\b/.test(q))return ''
  if(!/\b(account[s]?|connect(?:ed|ing|ion[s]?)?|access|handle|handel|manage|link(?:ed)?|permission[s]?|working|inbox)\b/.test(q))return ''
+ if(/\bpersonal\b/.test(q)&&/\b(instagram|insta)\b/.test(q))return 'Meta only gives DS inbox access for linked Business and Creator profiles. Open your personal account in Instagram.'
  const parts=[]
  if(/\b(facebook|fb|instagram|insta)\b/.test(q)||(/\bmeta\b/.test(q)&&!/\bads?\b/.test(q)))parts.push('Facebook Page and professional Instagram inboxes')
  if(q.includes('whatsapp'))parts.push('WhatsApp Business messages')
@@ -297,7 +350,7 @@ async function checkSocial(){
    if(next==='signin')action(row,'Go to sign-in',()=>document.querySelector('[data-google]')?.scrollIntoView({block:'center'}))
    if(next==='crm')action(row,'Open CRM',()=>openCRMHere())
    if(next==='setup')action(row,'Webhook setup',()=>{
-    const setup=document.querySelector('.metaPanel details')
+    const setup=document.querySelector('#waSetup')
     setup.open=true;setup.scrollIntoView({block:'center'})
    })
    if(next)action(row,'Retry',run)
@@ -343,7 +396,7 @@ async function metaLogin(connect,info=document.getElementById('metaInfo'),trigge
     info.textContent='Finish in the Meta tab, then return here and choose Check connections.'
    }else location.assign(result.url)
   }
-  else {$('#socialResults')?.replaceChildren();document.querySelectorAll('#serviceGrid [id]').forEach(el=>{if(/^result(Instagram|Facebook|MetaAds)$/.test(el.id))el.textContent=''})
+  else {$('#socialResults')?.replaceChildren();$('#igProfiles')?.replaceChildren();document.querySelectorAll('#serviceGrid [id]').forEach(el=>{if(/^result(Instagram|Facebook|MetaAds)$/.test(el.id))el.textContent=''})
    localStorage.removeItem('dsRememberMeta');syncMetaChoice(false);info.textContent='Meta login session ended.'}
  }catch(e){tab?.close();info.textContent=e.message;if(trigger)trigger.disabled=false}
 }
@@ -703,7 +756,7 @@ function actionCard(turn,i){
  const note=['Memo','Note'].includes(r.kind)
  const details=editing&&state==='draft'?(note?'<input aria-label="Note text" required value="'+esc(r.title)+'">':fields):note?esc(r.title):summary
  const buttons=state==='draft'?control('Confirm','confirmAction')+control('Edit','editAction')+control('Cancel','cancelAction'):state==='failed'?control('Retry','confirmAction'):''
- return '<section class="actionCard '+state+'"><strong>'+(calendar?'Google Calendar · 30 minutes · alert at start':recordLabel(r)+(r.section?' · '+esc(r.section):''))+'</strong><div onchange="rememberFields('+i+',this)">'+details+'</div><span role=status>'+esc(badge||'')+'</span> '+esc(error||'')+'<div>'+buttons+'</div></section>'+(turn.savedTask&&!calendar?taskControls(turn,i):'')
+ return '<section class="actionCard '+state+'"><strong>'+(calendar?'Google Calendar · 30 minutes · alert at start':recordLabel(r)+(r.section?' · '+esc(r.section):''))+'</strong><div onchange="rememberFields('+i+',this)">'+details+'</div><span role=status>'+esc(badge||'')+'</span> '+esc(error||'')+'<div>'+buttons+'</div></section>'+(r.kind==='Alarm'&&['local','confirmed'].includes(state)?phoneAlarmLink(r):'')+(turn.savedTask&&!calendar?taskControls(turn,i):'')
 }
 function refreshAction(i){
  if(locked)return
@@ -800,12 +853,13 @@ async function confirmAction(i){
  const r=a.record
  if(a.editing&&a.state==='draft'){
   const [title,date,time,amount]=$('[data-action="'+i+'"]').querySelectorAll('input')
-  if(!title.value.trim()||(date&&!date.value)||a.calendar&&!time.value){alert('Check the title, date and time.');return}
+  if(!title.value.trim()||(date&&!date.value)||(a.calendar||r.kind==='Alarm')&&!time.value){alert('Check the title, date and time.');return}
   if(amount){if(!amount.checkValidity()||!amount.value)return amount.reportValidity();r.amount=amount.value}
   if(r.kind==='Domain'&&!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(title.value.trim()))return alert('Check the domain name.')
   Object.assign(r,{title:title.value.trim(),date:date?.value||r.date,time:time?.value||''})
   if(r.exactDate){r.exactDate=r.date;r.workMonth=r.date.slice(0,7)}
  }
+ if(r.kind==='Alarm'&&!r.time){a.editing=true;a.error='Choose an alarm time.';refreshAction(i);return}
  if(r.time&&!(new Date(r.date+'T'+r.time)>Date.now())){
   a.state='draft';a.editing=true;a.error='Choose a future time.';refreshAction(i);return
  }
@@ -823,6 +877,11 @@ async function confirmAction(i){
    const receipt=await writeTask(a)
    if(r.calendarId)await writeCalendar(a)
    a.state=receipt
+   if(r.kind==='Alarm'){
+    turn.content='Saved in Planner. Open Android Clock to activate the alarm.'
+    if(turns[i]===turn)updateChat()
+    return
+   }
    turn.savedTask=true;turn.taskId=r.id;turn.pendingTask=r.time?null:r.id
    turn.content=['Memo','Note','Event'].includes(r.kind)?'Saved in '+recordLabel(r)+' · '+r.title:'Saved in '+(r.section?r.section+' and ':'')+'Tasks. '+taskSentence(r)
   }
@@ -836,6 +895,10 @@ async function confirmAction(i){
 
 function explicitDraft(text){
  const s=text.trim().replace(/^(?:hey ds|hi|hello)[, ]+/i,'').replace(/^(?:please )?(?:(?:can|could|would) you )?(?:please )?/i,'')
+ if(/^(?:(?:set|create|schedule) (?:me )?(?:an? |my )?)?alarm\b|^wake me up\b/i.test(s)&&! /\b(every|repeat|daily|weekdays?|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(s)){
+  const {date,time}=readWhen(s)
+  return {state:'draft',autoDay:!date,editing:!time,record:{kind:'Alarm',id:crypto.randomUUID(),title:'DS alarm',time,date:date||(time&&time<=new Date().toTimeString().slice(0,5)?offsetDate(day,1):day)}}
+ }
  const datedTask=s.match(/^my task (?:at |for )?(today|tomorrow)[, .]+i (?:want|need) to (.+)$/i)
  if(datedTask)return explicitDraft('Remind me to '+datedTask[2].replace(/[.!]+$/,'')+' '+datedTask[1])
  const note=s.match(/^(?:(?:add|create|write|take|make|save|keep|set|schedule) (?:a |an |this |my )?(?:new )?(?:in (?:my )?)?)?(?:(temporary|temp|permanent) )?(?:notes?|notepad|memo|remember that)\b(?: (?:in (?:my )?(?:notes|notepad)|that|to))?[: ,\-]*(.*)$/i)
@@ -878,7 +941,7 @@ function explicitDraft(text){
  return entries.length===1?entries[0]:entries
 }
 function recordLabel(r){
- return {Memo:'Planner notepad',Note:'Notes · temporary, 24 hours',Event:'Planner event'}[r.kind]||'Task'
+ return {Alarm:'Planner alarm · finish in Clock',Memo:'Planner notepad',Note:'Notes · temporary, 24 hours',Event:'Planner event'}[r.kind]||'Task'
 }
 
 let pushReceipt='',pushStatus=''

@@ -1,0 +1,48 @@
+from playwright.sync_api import sync_playwright
+from urllib.parse import urlsplit
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ t=b.new_page(viewport=dict(width=390,height=844),service_workers='block')
+ t.set_default_timeout(15000)
+ def serve(r):
+  path=urlsplit(r.request.url).path
+  if path=="/api/chat":raise AssertionError("Unexpected AI request")
+  if path=="/api/meta/accounts":return r.fulfill(json={"accounts":[{"name":x,"id":x,"available":True,"instagram":{"id":x+"1","name":"user"+x}} for x in ["1","2"]]})
+  if path=="/api/meta/inbox":return r.fulfill(json={"messages":[{"name":"Test","text":r.request.post_data_json["instagram"]}]})
+  if path.endswith("/services/Facebook"):return r.fulfill(json={"account":"Example","rows":[]})
+  if path.endswith("/services/MetaAds"):return r.fulfill(status=403,json={"error":"No saved Meta access"})
+  if path.endswith("/meta/subscription"):return r.fulfill(json={"state":"Messages disabled"})
+  if path.endswith("/leads"):return r.fulfill(json={"test":True,"leads":[]})
+  if path.endswith("/services/Instagram"):return r.fulfill(status=403,json={"error":"No saved Meta access in this browser. Connect Meta on this device."})
+  if path=="/test-authorization":return r.fulfill(body="Mock Meta")
+  if path.endswith("/meta/start"):return r.fulfill(json={"url":"/test-authorization"})
+  if path.startswith('/api/'):return r.fulfill(json={'sync':True,'ai':True})
+  r.fulfill(path='.pages/'+(path.strip('/') or 'index.html'))
+ t.on('pageerror',lambda e:print(str(e)[:120]))
+ t.route('**/*',serve)
+ t.goto('https://assistant.deepusiva.com/#chat')
+ for i in t.locator('#unlock input').all():i.fill('test-only-12345678')
+ t.locator('#unlock button').click()
+ t.locator('#chatInput').wait_for()
+ t.wait_for_function("googleOK")
+ def ask(s):
+  t.fill('#chatInput',s)
+  t.evaluate('askBrain(true,true)')
+ ask('Set an alarm tomorrow at seven am')
+ assert t.evaluate('turns.at(-1).action.record.time')=='07:00'
+ t.locator('.actionCard').get_by_text('Cancel').click()
+ ask('Set an alarm for tomorrow')
+ ask('The time was 10 p.m.')
+ assert t.evaluate('turns.at(-1).action.record.time')=='22:00'
+ t.locator('.actionCard').get_by_text('Confirm').click()
+ t.locator('a[href*="/2200#Intent"]').wait_for()
+ assert t.evaluate("group('Alarm').length")==1
+ ask('Open Alexa')
+ assert t.locator('a[href*="/alexa#Intent"]').count()==1
+ t.evaluate("go('Connections')")
+ t.get_by_text('Instagram profiles',exact=True).click()
+ t.get_by_text('Show Instagram profiles').click()
+ t.locator('#igProfiles button').nth(1).click()
+ t.get_by_text('Test · 21').wait_for()
+ assert t.locator('#igProfiles button').count()==2
+ print('Mobile alarm, smart home links and second Instagram inbox passed')

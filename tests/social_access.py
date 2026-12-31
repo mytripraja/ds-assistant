@@ -37,7 +37,7 @@ with sync_playwright() as p:
  t.locator("#socialResults strong").filter(has_text="4 of 6").wait_for()
  assert "Latest" in t.inner_text("#socialResults") and "private body" not in t.inner_text("#socialResults")
  t.locator("#socialResults").get_by_text("Webhook setup").click()
- assert t.locator(".metaPanel details").evaluate("e=>e.open")
+ assert t.locator("#waSetup").evaluate("e=>e.open")
  t.evaluate("useService('MetaAds')")
  t.evaluate("window.crmLinked=()=>true")
  with t.expect_request('**/api/meta/start') as req:
