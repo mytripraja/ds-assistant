@@ -204,7 +204,10 @@ async function askBrain(spoken=false,voiceOnly=false){
  if(cloudMode&&applyTimeReply(s))return
  const light=cloudMode&&typeof lightRequest==='function'&&lightRequest(s)
  if(light){
-  turns.push({role:'user',content:s},{role:'assistant',content:'Review the light and action below. Nothing has been spoken to your speaker yet.',lightRequest:light})
+  const content=light.mode!=='status'?'Review the light and action below. Nothing has been spoken to your speaker yet.':
+   light.target==='Mi light'?'Tap Check Mi light to see power and brightness in DS Phone. This only reads the bulb on your Wi-Fi.':
+   'Open Alexa to check your '+light.target+'. DS cannot read this bulb directly.'
+  turns.push({role:'user',content:s},{role:'assistant',content,lightRequest:light})
   updateChat();return
  }
  if(cloudMode&&/^(?:show|open|view|manage) (?:my )?alarms?[.?!]*$/i.test(s)){

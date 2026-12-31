@@ -74,6 +74,8 @@ function lightNames(){
 }
 function lightRequest(text){
  const q=text.toLowerCase().trim().replace(/^(?:hey ds[, ]+)?(?:can you |could you )?(?:please )?/,'').replace(/[.!?]+$/,'').replace(/\breal me\b/g,'realme').replace(/\bme light\b/g,'mi light').replace(/\bbulb\b/g,'light').replace(/\s+/g,' ')
+ const status=q.match(/^(?:is |check (?:if )?|show |what(?: is|'s) |how bright is |tell me )?(?:the |my )?(?:(?:status|brightness) (?:of )?(?:the |my )?)?(mi|wipro|realme) light(?: status| brightness| on or off| switched on| switched off| turned on| turned off| is on| is off| on| off)?$/)
+ if(status&&(/^(?:is |check |show |what|how bright |tell me )/.test(q)||/\b(?:status|brightness)\b/.test(q)))return {target:lightNames().find(n=>n.toLowerCase()===status[1]+' light'),mode:'status'}
  const match=q.match(/^(?:turn|switch) (on|off) (?:the |my )?(.+)$/)||q.match(/^set (?:the |my )?(.+) to (\d{1,3}) ?(?:%|percent)$/)
  const reverse=q.match(/^(?:turn |switch )?(?:the |my )?(.+) (on|off)$/)
  if(!match&&!reverse)return
@@ -83,6 +85,7 @@ function lightRequest(text){
  return {target,mode}
 }
 function lightPanel(request){
+ if(request?.mode==='status')return request.target==='Mi light'?phoneLink('mi/status','Check Mi light'):phoneLink('alexa','Open Alexa')
  const target=request?.target||'Mi light',mode=request?.mode||'on'
  return '<section class="lightPanel"><b>Light controls</b><small>Use the exact name in the Alexa app. These are presets, not detected devices.</small>'+
  '<label>Light<select aria-label="Light" onchange="showLampOptions(this)">'+lightNames().map(n=>'<option '+(n===target?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+

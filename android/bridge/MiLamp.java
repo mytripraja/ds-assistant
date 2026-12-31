@@ -50,9 +50,18 @@ final class MiLamp {
   if(level&&before.startsWith("off"))return "Light is off. Turn it on first.";
   String result=request(in,out,2,level?"set_bright":"set_power",(level?action:"\""+action+"\"")+",\"sudden\",0");
   if(!result.equals("\"ok\""))throw new IOException();
-  String after=state(in,out,3);
-  boolean matches=level?after.equals("on · "+action+"%"):after.startsWith(action+" ");
-  return (matches?"Verified · ":"Change unverified · Bulb reports ")+after;
+  // Poll only the reported state. Never repeat an acknowledged write.
+  String after="";
+  for(int id=3;id<=5;id++){
+   if(id>3){
+    try{Thread.sleep(id==4?250:500);}
+    catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
+   }
+   try{after=state(in,out,id);}
+   catch(IOException e){if(after.isEmpty())throw e;break;}
+   if(level?after.equals("on · "+action+"%"):after.startsWith(action+" "))return "Verified · "+after;
+  }
+  return "Change unverified · Last report "+after;
  }
  static String run(String ip,String action) throws IOException {
   try(Socket s=new Socket()){

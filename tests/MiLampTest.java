@@ -17,6 +17,12 @@ public class MiLampTest {
   check(w.toString().contains("set_bright"));
   check(MiLamp.exchange(new StringReader(before+ack+after),w,"off").startsWith("Change unverified"));
   check(MiLamp.exchange(new StringReader(before+ack+after.replace("on","off")),w,"off").startsWith("Verified"));
+  StringWriter delayed=new StringWriter();
+  String stale=after.replace("35","60");
+  String later=after.replace("\"id\":3","\"id\":4");
+  check(MiLamp.exchange(new StringReader(before+ack+stale+later),delayed,"35").startsWith("Verified"));
+  check(delayed.toString().split("set_bright",-1).length==2);
+  check(delayed.toString().split("get_prop",-1).length==4);
   for(String data:new String[]{before+ack,before+after,before+ack+before,""}){
    try{MiLamp.exchange(new StringReader(data),w,"on");throw new AssertionError();}catch(IOException expected){}
   }

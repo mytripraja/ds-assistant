@@ -14,7 +14,13 @@ public class Review extends Activity {
   String url=getIntent().getDataString();
   String base="dsphone://review/";
   if(url==null){
-   prompt("Open DS Assistant on this phone?",new Intent(Intent.ACTION_VIEW,Uri.parse("https://assistant.deepusiva.com/#connections")));
+   String[] choices={"Open DS Assistant","Check Mi light","View alarms","Google Home","Alexa"};
+   new AlertDialog.Builder(this).setTitle("DS Phone").setItems(choices,(dialog,index)->{
+    if(index==0)prompt("Open DS Assistant?",new Intent(Intent.ACTION_VIEW,Uri.parse("https://assistant.deepusiva.com/#connections")));
+    else if(index==1)lamp("status");
+    else if(index==2)prompt("View alarms in Clock?",new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+    else prompt("Open "+choices[index]+"?",getPackageManager().getLaunchIntentForPackage(index==3?"com.google.android.apps.chromecast.app":"com.amazon.dee.app"));
+   }).setOnCancelListener(d->finish()).show();
   }else if(url.matches("dsphone://review/mi/(status|on|off|[1-9][0-9]?|100)")){
    lamp(url.substring((base+"mi/").length()));
   }else if(url.equals(base+"alarms")){
@@ -59,7 +65,7 @@ public class Review extends Activity {
       dialog.dismiss();
       AlertDialog.Builder review=new AlertDialog.Builder(this).setTitle("Mi light · "+ip).setMessage("Current state: "+status).setNegativeButton("Close",(d,w)->finish()).setOnCancelListener(d->finish());
       if(!action.equals("status"))review.setMessage("Current state: "+status+"\nChange to "+label+"?").setPositiveButton("Confirm",(d,w)->applyLamp(ip,action));
-      review.show();
+      review.setNeutralButton("Refresh status",(d,w)->lamp("status")).show();
      });
     }catch(Exception e){runOnUiThread(()->{
      if(isFinishing()||isDestroyed())return;
@@ -75,7 +81,7 @@ public class Review extends Activity {
    try{result=MiLamp.run(ip,action);}catch(Exception e){result="Change unverified. Check the bulb before retrying.";}
    String message=result;
    runOnUiThread(()->{
-    if(!isDestroyed()&&!isFinishing())new AlertDialog.Builder(this).setTitle("Mi light · "+ip).setMessage(message)
+    if(!isDestroyed()&&!isFinishing())new AlertDialog.Builder(this).setTitle("Mi light · "+ip).setMessage(message).setNeutralButton("Check again",(d,w)->lamp("status"))
      .setPositiveButton("Close",(d,w)->finish()).setOnCancelListener(d->finish()).show();
    });
   }).start();

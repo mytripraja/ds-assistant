@@ -55,8 +55,16 @@ with sync_playwright() as p:
  t.locator('.lightReview').get_by_text('Speak to Alexa').click()
  assert t.evaluate('lightSpeech')==['Alexa, set realme light to 35 percent']
  assert t.evaluate("!lightRequest('turn on the Mi light and unlock door')&&!lightRequest('set Wipro light to 101%')")
+ for question in ['Is my Mi light on?', 'How bright is the Mi bulb?', 'Check Mi light status']:
+  ask(question)
+  last=t.locator('#history article').last
+  assert '/mi/status#Intent' in last.locator('a').get_attribute('href')
+  assert not last.locator('.lightPanel').count()
+ ask('Is my Wipro light off?')
+ assert 'cannot read' in t.locator('#history article').last.inner_text()
+ assert t.evaluate('lightSpeech')==['Alexa, set realme light to 35 percent']
  ask('Open Alexa')
- assert t.locator('a[href*="/alexa#Intent"]').count()==1
+ assert t.locator('#history article').last.locator('a[href*="/alexa#Intent"]').count()==1
  t.evaluate("go('Connections')")
  t.locator('.lightPanel').get_by_label('Light',exact=True).select_option(label='Wipro light')
  assert not t.locator('.miDirect').is_visible()
