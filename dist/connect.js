@@ -201,6 +201,12 @@ async function askBrain(spoken=false,voiceOnly=false){
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
  if(cloudMode&&applyTimeReply(s))return
+ const social=cloudMode&&typeof socialQuestion==='function'&&socialQuestion(s)
+ if(social){
+  turns.push({role:'user',content:s},{role:'assistant',content:social,socialCheck:true})
+  updateChat()
+  return
+ }
  if(cloudMode&&typeof businessCommand==='function'&&businessCommand(s))return
  if(cloudMode&&requestService(s))return
  turns.push({role:'user',content:s})

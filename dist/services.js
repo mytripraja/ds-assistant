@@ -68,7 +68,7 @@ function syncMetaChoice(checked){
 }
 function connections(){
  return opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label class=connectionChoice><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
- '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong><details><summary>WhatsApp webhook setup</summary><p>Callback URL · https://assistant.deepusiva.com/api/whatsapp/webhook</p><button type=button onclick="copyWebhookToken(this)">Copy private verification token</button><p>Paste only into the WhatsApp webhook settings for DeepuSiva Connect and subscribe to messages.</p></details><button type=button onclick="openCRMHere()">Use CRM in this tab</button><button type=button onclick="openDSBusiness()">Open DS Business ↗</button><a href="/desk/">Use the integrated inbox</a>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('Connect Meta Ads','metaLogin(true,undefined,this,true)')+button('End Meta session' ,'metaLogin(false)')+'</div><small id=metaInfo role=status>After connecting, check access for each service below.</small></section>'+
+ '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong><details><summary>WhatsApp webhook setup</summary><p>Callback URL · https://assistant.deepusiva.com/api/whatsapp/webhook</p><button type=button onclick="copyWebhookToken(this)">Copy private verification token</button><p>Paste only into the WhatsApp webhook settings for DeepuSiva Connect and subscribe to messages.</p></details><button type=button onclick="openCRMHere()">Use CRM in this tab</button><button type=button onclick="openDSBusiness()">Open DS Business ↗</button><a href="/desk/">Use the integrated inbox</a>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('Connect Meta Ads','metaLogin(true,undefined,this,true)')+button('End Meta session' ,'metaLogin(false)')+'</div><small id=metaInfo role=status>Facebook and Instagram use Connect Meta. Ads has a separate login. WhatsApp uses the business number below.</small><button id=checkSocial onclick="checkSocial()">Check connections</button><div id=socialResults aria-live=polite></div></section>'+
  '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Set META_APP_SECRET for business login. Select one Page linked to a professional Instagram account. Ad reports require ads_read.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
   const g=grants.get(name)
   const active=g?.until>Date.now()
@@ -187,7 +187,8 @@ async function useService(name){
    const missing=err.message.includes('No saved Meta access')
    out.innerHTML='<div class=metaPrompt><strong>'+esc(missing?'Connect Meta to use '+name:err.message.split(' · ').slice(2).join(' · ')||err.message)+'</strong>'+metaPreference()+'<div><button type=button>Connect Meta</button></div><small role=status></small><details><summary>Technical details</summary>'+esc(err.message)+'</details></div>'
    const login=out.querySelector('button')
-   login.onclick=()=>metaLogin(true,out.querySelector('small'),login)
+   if(name==='MetaAds')login.textContent='Connect Meta Ads'
+   login.onclick=()=>metaLogin(true,out.querySelector('small'),login,name==='MetaAds')
   }
  }
 }
@@ -198,7 +199,7 @@ function chatTool(label,path,action){
 function simpleChat(){
  const last=turns.at(-1)
  const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include chat and records · Preview first</label>'
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome=`<div class=intro><h2>What can I help with?</h2>
  <div class=startGrid>
  <button onclick="go('Today')"><b>My day</b><small>Tasks and routines</small></button>
@@ -215,15 +216,57 @@ function fillQuestion(s){
  if(!field.value.trim())field.value=s
  field.focus()
 }
+function socialQuestion(text){
+ if(/^(?:please )?(?:open|connect|check) (?:my )?(?:face ?book|instagram|whats ?app|meta ?ads)[.!?]*$/i.test(text))return ''
+ const q=text.toLowerCase().replace(/face book/g,'facebook').replace(/whats? app/g,'whatsapp').replace(/\s+/g,' ')
+ if(!/\b(facebook|fb|instagram|insta|whatsapp|meta)\b/.test(q))return ''
+ if(!/\b(can|could|do|are|is|check|why|connect|connected|connection|handle|handel|manage|access)\b/.test(q)||/\b(send|publish|draft|schedule|create|delete|pause|activate)\b/.test(q))return ''
+ if(!/\b(account[s]?|connect(?:ed|ing|ion[s]?)?|access|handle|handel|manage|link(?:ed)?|permission[s]?|working|inbox)\b/.test(q))return ''
+ const parts=[]
+ if(/\b(facebook|fb|instagram|insta)\b/.test(q)||(/\bmeta\b/.test(q)&&!/\bads?\b/.test(q)))parts.push('Facebook Page and professional Instagram inboxes')
+ if(q.includes('whatsapp'))parts.push('WhatsApp Business messages')
+ if(q.includes('meta')||/\bads?\b/.test(q))parts.push('Meta Ads')
+ return 'I can help with '+parts.join(' and ')+' in DS Business. '+(googleOK?'Choose Check connections below to verify access on this device.':'Sign in to DS in Connections to check access.')+' Replies and ad changes need your approval.'
+}
+function openSocialChecks(){
+ go('Connections')
+ $('#checkSocial')?.scrollIntoView({block:'center'})
+ return checkSocial()
+}
+async function checkSocial(){
+ const out=$('#socialResults')
+ if(!out||locked)return
+ if(!googleOK){out.textContent='Sign in to DS first, then check again.';return}
+ out.replaceChildren()
+ const checks=[
+  ['Facebook','services/Facebook',v=>v.account&&!v.account.startsWith('Multiple Pages')&&Array.isArray(v.rows)?v.account+' · Inbox accessible · '+v.rows.length+' recent conversations':v.account],
+  ['Instagram','services/Instagram',v=>v.account&&!v.account.startsWith('Multiple Pages')&&Array.isArray(v.rows)?v.account+' · Inbox accessible · '+v.rows.length+' recent conversations':v.account],
+  ['Meta Ads','services/MetaAds',v=>v.rows?.length?v.rows.map(x=>x.split(' · ')[0]+(/ · (Insights · |Missing account ID)/.test(x)?' · Reporting unavailable':' · Report accessible')).join(', '):''],
+  ['WhatsApp phone','services/WhatsApp',v=>v.rows?.[0]],
+  ['WhatsApp webhook','meta/subscription',v=>v.state==='Subscribed'?'Subscribed · Delivery needs an incoming message':v.state+' · Check webhook setup in Meta'],
+  ['WhatsApp inbox','leads',v=>Array.isArray(v.leads)?(v.test?'Test number':'Live mode')+' · '+(v.leads.length?v.leads.length+' received':'No incoming messages recorded'):'']
+ ]
+ await Promise.all(checks.map(async ([label,path,describe])=>{
+  const row=document.createElement('p')
+  out.append(row)
+  row.textContent=label+' · Checking…'
+  let result
+  try{
+   const v=await (path==='meta/subscription'?api(path,'POST',{}):api(path))
+   result=describe(v)||'Access unverified'
+  }catch(e){result=e.status===401?'Sign in to DS again':e.status===403&&path==='services/MetaAds'?'Choose Connect Meta Ads. '+e.message:e.message}
+  if(!locked&&row.isConnected)row.textContent=label+' · '+result
+ }))
+}
 function requestService(text){
  const q=text.toLowerCase().replace(/[.!?]+$/,'').replace(/^(?:please )?(?:open|show|check|read|connect|list)(?: me)? (?:my )?(?:google )?/,'')
- const name=Object.keys(services).find(k=>k.toLowerCase()===q)||({emails:'Gmail',email:'Gmail','gmail inbox':'Gmail','calendar events':'Calendar','whats app':'WhatsApp',documents:'Docs',spreadsheets:'Sheets'})[q]
+ const name=Object.keys(services).find(k=>k.toLowerCase()===q)||({emails:'Gmail',email:'Gmail','gmail inbox':'Gmail','calendar events':'Calendar','whats app':'WhatsApp','face book':'Facebook','meta ads':'MetaAds',documents:'Docs',spreadsheets:'Sheets'})[q]
  if(typeof name!=='string'||!Object.hasOwn(services,name))return false
  go('Connections')
  const article=$('#result'+name).closest('article')
  article.scrollIntoView({block:'center'})
  article.classList.add('highlight')
- if(grants.get(name)?.until>Date.now())useService(name)
+ if(grants.get(name)?.until>Date.now()||['Facebook','Instagram','WhatsApp','MetaAds'].includes(name))useService(name)
  return true
 }
 
@@ -237,16 +280,21 @@ function filterServices(value){
 async function metaLogin(connect,info=document.getElementById('metaInfo'),trigger,adsOnly=false){
  const remember=!!$('#rememberMeta')?.checked
  if(trigger)trigger.disabled=true
+ const tab=connect&&window.crmLinked?.()?window.open('about:blank','_blank'):null
+ if(tab)tab.opener=null
  info.textContent=connect?'Opening Meta…':'Ending session…'
  try{
   const result=await api('meta/'+(connect?'start':'disconnect'),'POST',{remember,adsOnly})
   if(connect){
    localStorage.dsRememberMeta=remember?'yes':'no'
-   location.assign(result.url)
+   if(tab&&!tab.closed){
+    tab.location.replace(result.url)
+    info.textContent='Finish in the Meta tab, then return here and choose Check connections.'
+   }else location.assign(result.url)
   }
   else {document.querySelectorAll('#serviceGrid [id]').forEach(el=>{if(/^result(Instagram|Facebook|MetaAds)$/.test(el.id))el.textContent=''})
    localStorage.removeItem('dsRememberMeta');syncMetaChoice(false);info.textContent='Meta login session ended.'}
- }catch(e){info.textContent=e.message;if(trigger)trigger.disabled=false}
+ }catch(e){tab?.close();info.textContent=e.message;if(trigger)trigger.disabled=false}
 }
 
 // Only explicit draft commands can leave voice Q&A. Writes require a click.

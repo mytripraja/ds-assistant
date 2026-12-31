@@ -311,6 +311,7 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
    openCRMHere()
   },500)
  }
+ window.crmLinked=()=>!!link
  window.openDSBusiness=()=>{
   if(peer&&!peer.closed){peer.focus();return}
   peer=window.open(businessOrigins[0]+'/','_blank')
