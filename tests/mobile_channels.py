@@ -28,6 +28,23 @@ with sync_playwright() as p:
  def ask(s):
   t.fill('#chatInput',s)
   t.evaluate('askBrain(true,true)')
+ assert t.evaluate("timerDuration('sixty minutes')===3600 && timerDuration('twenty-five minutes')===1500")
+ ask('Set a timer')
+ ask('Ten minutes and thirty seconds.')
+ card=t.locator('.timerCard').last
+ assert '/timer/630#' in card.locator('a').get_attribute('href')
+ card.get_by_text('Edit').click()
+ assert card.locator('input').input_value()=='10 minutes 30 seconds'
+ card.locator('input').fill('25 hours')
+ card.get_by_text('Review').click()
+ assert not card.locator('a').count()
+ card.locator('input').fill('1 hour 5 minutes')
+ card.get_by_text('Review').click()
+ assert '/timer/3900#' in card.locator('a').get_attribute('href')
+ card.get_by_text('Cancel').click()
+ assert not t.locator('.timerCard').count()
+ ask('Show my timers')
+ assert '/timers#' in t.locator('#history article').last.locator('a').get_attribute('href')
  ask('Set an alarm tomorrow at seven am')
  assert t.evaluate('turns.at(-1).action.record.time')=='07:00'
  t.locator('.actionCard').get_by_text('Cancel').click()

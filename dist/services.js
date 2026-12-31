@@ -139,8 +139,63 @@ function reviewLight(button){
  }
  document.body.append(d);d.showModal();edit.focus()
 }
+function timerDuration(raw){
+ const words='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
+ const tens={twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90}
+ const q=raw.toLowerCase().replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[ -](one|two|three|four|five|six|seven|eight|nine))?\b/g,(_,t,u)=>String(tens[t]+(u?words.indexOf(u):0))).replace(/\bhalf an hour\b/g,'30 minutes').replace(/\ban? (hour|minute|second)\b/g,'1 $1').replace(/\b[a-z]+\b/g,w=>words.includes(w)?String(words.indexOf(w)):w).replace(/(\d)-(?=[a-z])/g,'$1 ').replace(/\s+and\s+/g,' ').trim()
+ const m=q.match(/^(?:(\d{1,5})\s*(?:hours?|hrs?|h)\s*)?(?:(\d{1,5})\s*(?:minutes?|mins?|m)\s*)?(?:(\d{1,5})\s*(?:seconds?|secs?|s))?$/)
+ if(!m)return 0
+ const seconds=Number(m[1]||0)*3600+Number(m[2]||0)*60+Number(m[3]||0)
+ return seconds<=86400?seconds:0
+}
+function timerLabel(n){
+ return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map((v,i)=>v?v+' '+['hour','minute','second'][i]+(v===1?'':'s'):'').filter(Boolean).join(' ')
+}
+function timerTurn(text){
+ const q=text.toLowerCase().replace(/^(?:hey ds[, ]+)?(?:(?:can|could) you )?(?:please )?/,'').replace(/[.!?]+$/,'').trim()
+ const last=turns.at(-1)
+ const waiting=last?.role==='assistant'&&last.timerSeconds===0
+ const show=/^(?:show|view|open|check|manage|stop|pause|cancel) (?:my |the )?timers?$/.test(q)
+ const m=q.match(/^(?:(?:set|start|create) (?:me )?(?:a |the )?)?(?:timer|countdown)(?: (?:for )?(.+))?$/)||q.match(/^(?:set|start|create) (?:a )?(.+) timer$/)
+ const n=timerDuration(m?.[1]||q.replace(/^for /,''))
+ if(!show&&!m&&!(waiting&&n))return false
+ if(waiting)delete last.timerSeconds
+ turns.push({role:'user',content:text},show?{role:'assistant',content:'Open Clock to view, pause or cancel timers.',showTimers:true}:
+ {role:'assistant',content:n?'Set a timer for '+timerLabel(n)+'? Finish in Android Clock.':'How long? Say a duration such as ten minutes, up to 24 hours.',timerSeconds:n})
+ updateChat()
+ return true
+}
+function timerCard(t,i){
+ if(t.showTimers)return phoneLink('timers','View timers')
+ const n=t.timerSeconds
+ if(!Number.isInteger(n)||n<0||n>86400)return ''
+ return '<section class="actionCard timerCard"><strong>Countdown · DS Phone 1.4</strong>'+
+ (n?phoneLink('timer/'+n,'Confirm · Open Clock')+button('Edit','editTimer('+i+')'):'<input aria-label="Timer duration" placeholder="10 minutes 30 seconds" maxlength="60">'+button('Review','reviewTimer('+i+',this)')+'<small role=status></small>')+
+ button('Cancel','cancelTimer('+i+')')+'</section>'
+}
+function editTimer(i){
+ if(locked)return
+ const t=turns[i],duration=timerLabel(t.timerSeconds)
+ t.timerSeconds=0;t.content='Edit the duration and review it again.'
+ updateChat()
+ const field=$('#history article:nth-child('+(i+1)+') .timerCard input')
+ if(field){field.value=duration;field.focus()}
+}
+function reviewTimer(i,b){
+ if(locked)return
+ const n=timerDuration(b.parentElement.querySelector('input').value)
+ if(!n){b.parentElement.querySelector('small').textContent='Use 1 second to 24 hours, including units.';return}
+ turns[i].timerSeconds=n;turns[i].content='Set a timer for '+timerLabel(n)+'? Finish in Android Clock.'
+ updateChat()
+}
+function cancelTimer(i){
+ if(locked)return
+ delete turns[i].timerSeconds
+ turns[i].content='Draft dismissed. Manage running timers in Clock.'
+ updateChat()
+}
 function phoneTools(){
- return '<section class=metaPanel><strong>Phone and smart home</strong><small>Android · Install DS Phone first. Choose a device and finish in its app. DS cannot verify device state.</small><div>'+button('New alarm',"newPhoneAlarm()")+phoneLink('alarms','View alarms')+phoneLink('google','Google Home')+phoneLink('alexa','Alexa')+'</div></section>'
+ return '<section class=metaPanel><strong>Phone and smart home</strong><small>Android · Install DS Phone first. Choose a device and finish in its app. DS cannot verify device state.</small><div>'+button('New alarm',"newPhoneAlarm()")+phoneLink('alarms','View alarms')+phoneLink('timers','View timers')+phoneLink('google','Google Home')+phoneLink('alexa','Alexa')+'</div></section>'
 }
 function newPhoneAlarm(){
  go('Chat')
@@ -320,7 +375,7 @@ function chatTool(label,path,action){
 function simpleChat(){
  const last=turns.at(-1)
  const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include chat and records · Preview first</label>'
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.lightRequest?lightPanel(t.lightRequest):'')+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+timerCard(t,i)+(t.lightRequest?lightPanel(t.lightRequest):'')+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome=`<div class=intro><h2>What can I help with?</h2>
  <div class=startGrid>
  <button onclick="go('Today')"><b>My day</b><small>Tasks and routines</small></button>

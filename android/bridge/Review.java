@@ -14,15 +14,23 @@ public class Review extends Activity {
   String url=getIntent().getDataString();
   String base="dsphone://review/";
   if(url==null){
-   String[] choices={"Open DS Assistant","Check Mi light","View alarms","Google Home","Alexa"};
+   String[] choices={"Open DS Assistant","Check Mi light","View alarms","Google Home","Alexa","View timers"};
    new AlertDialog.Builder(this).setTitle("DS Phone").setItems(choices,(dialog,index)->{
     if(index==0)prompt("Open DS Assistant?",new Intent(Intent.ACTION_VIEW,Uri.parse("https://assistant.deepusiva.com/#connections")));
     else if(index==1)lamp("status");
     else if(index==2)prompt("View alarms in Clock?",new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+    else if(index==5)prompt("View timers in Clock?",new Intent(AlarmClock.ACTION_SHOW_TIMERS));
     else prompt("Open "+choices[index]+"?",getPackageManager().getLaunchIntentForPackage(index==3?"com.google.android.apps.chromecast.app":"com.amazon.dee.app"));
    }).setOnCancelListener(d->finish()).show();
   }else if(url.matches("dsphone://review/mi/(status|on|off|[1-9][0-9]?|100)")){
    lamp(url.substring((base+"mi/").length()));
+  }else if(url.equals(base+"timers")){
+   prompt("View timers in Clock?",new Intent(AlarmClock.ACTION_SHOW_TIMERS));
+  }else if(url.matches("dsphone://review/timer/[1-9][0-9]{0,4}")){
+   int seconds=Integer.parseInt(url.substring((base+"timer/").length()));
+   if(seconds>86400){error("Maximum timer is 24 hours.");return;}
+   String duration=String.format(Locale.US,"%02d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60);
+   prompt("Set a "+duration+" timer in Clock? Check that it starts.",new Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH,seconds).putExtra(AlarmClock.EXTRA_MESSAGE,"DS timer").putExtra(AlarmClock.EXTRA_SKIP_UI,false));
   }else if(url.equals(base+"alarms")){
    prompt("View and edit alarms in Clock?",new Intent(AlarmClock.ACTION_SHOW_ALARMS));
   }else if(url.equals(base+"google")||url.equals(base+"alexa")){

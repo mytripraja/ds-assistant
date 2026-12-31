@@ -201,6 +201,7 @@ async function askBrain(spoken=false,voiceOnly=false){
  const s=$('#chatInput').value.trim()
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
+ if(cloudMode&&typeof timerTurn==='function'&&timerTurn(s))return
  if(cloudMode&&applyTimeReply(s))return
  const light=cloudMode&&typeof lightRequest==='function'&&lightRequest(s)
  if(light){
