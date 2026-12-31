@@ -1,5 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.ds.handoff" android:versionCode="2" android:versionName="1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.ds.handoff" android:versionCode="3" android:versionName="1.2">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+ <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
  <queries><package android:name="com.google.android.apps.chromecast.app"/><package android:name="com.amazon.dee.app"/></queries>
  <application android:allowBackup="false" android:label="DS Phone" android:theme="@android:style/Theme.Material.Light.Dialog.Alert">

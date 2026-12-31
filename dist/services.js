@@ -85,11 +85,26 @@ function lightRequest(text){
 function lightPanel(request){
  const target=request?.target||'Mi light',mode=request?.mode||'on'
  return '<section class="lightPanel"><b>Light controls</b><small>Use the exact name in the Alexa app. These are presets, not detected devices.</small>'+
- '<label>Light<select aria-label="Light">'+lightNames().map(n=>'<option '+(n===target?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
+ '<label>Light<select aria-label="Light" onchange="showLampOptions(this)">'+lightNames().map(n=>'<option '+(n===target?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
  '<label>Action<select aria-label="Light action">'+['on','off','brightness'].map(n=>'<option '+(n===(typeof mode==='number'?'brightness':mode)?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
  '<label>Brightness (%)<input type=number min=1 max=100 step=1 value="'+(Number.isInteger(mode)?mode:50)+'"></label>'+
  '<button type=button onclick="reviewLight(this)">Review command</button><small role=status></small>'+
+ '<div class=miDirect '+(target==='Mi light'?'':'hidden')+'><b>Silent control · DS Phone 1.2</b><small>For compatible Mi bulbs with Yeelight LAN Control enabled. Use the same trusted Wi-Fi and enter the bulb IP on your phone.</small>'+phoneLink('mi/status','Check Mi light')+'<button type=button onclick="openLamp(this)">Review silent change</button></div>'+
  '<details><summary>Set up your lights</summary>Pair each bulb in its manufacturer’s app. In Alexa, link the supported skill for that model and discover devices. Match the names above and test by voice first. Use the same room group in Alexa for multiple lights.</details></section>'
+}
+function showLampOptions(select){
+ select.closest('.lightPanel').querySelector('.miDirect').hidden=select.value!=='Mi light'
+}
+function openLamp(button){
+ const panel=button.closest('.lightPanel'),[light,mode]=panel.querySelectorAll('select'),level=panel.querySelector('input')
+ if(locked||light.value!=='Mi light')return
+ const action=mode.value==='brightness'?level.value:mode.value
+ if(!/^(on|off|[1-9][0-9]?|100)$/.test(action)){
+  panel.querySelector('[role=status]').textContent='Choose a brightness from 1 to 100 percent.'
+  return
+ }
+ panel.querySelector('[role=status]').textContent='Check status and confirm in DS Phone 1.2. No change verified here.'
+ location.href='intent://review/mi/'+action+'#Intent;scheme=dsphone;package=app.ds.handoff;end'
 }
 function reviewLight(button){
  if(locked)return

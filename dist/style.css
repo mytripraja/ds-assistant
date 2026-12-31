@@ -451,3 +451,5 @@ main .startGrid button:hover{border-color:#28b69f}
 .lightReview{width:min(400px,90vw);box-sizing:border-box}
 .lightReview::backdrop{background:#08142388}
 .lightReview button{min-height:44px;margin:4px}
+.miDirect{padding:14px;border:1px solid var(--border);border-radius:14px}
+.miDirect small{display:block;margin:8px 0}

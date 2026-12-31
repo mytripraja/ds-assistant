@@ -15,6 +15,8 @@ public class Review extends Activity {
   String base="dsphone://review/";
   if(url==null){
    prompt("Open DS Assistant on this phone?",new Intent(Intent.ACTION_VIEW,Uri.parse("https://assistant.deepusiva.com/#connections")));
+  }else if(url.matches("dsphone://review/mi/(status|on|off|[1-9][0-9]?|100)")){
+   lamp(url.substring((base+"mi/").length()));
   }else if(url.equals(base+"alarms")){
    prompt("View and edit alarms in Clock?",new Intent(AlarmClock.ACTION_SHOW_ALARMS));
   }else if(url.equals(base+"google")||url.equals(base+"alexa")){
@@ -32,6 +34,51 @@ public class Review extends Activity {
    }catch(IllegalArgumentException e){error("Invalid local time");return;}
    prompt("Open Clock for "+stamp.substring(0,10)+" at "+stamp.substring(11,13)+":"+stamp.substring(13)+"? Verify the alarm in Clock.",new Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR,h).putExtra(AlarmClock.EXTRA_MINUTES,m).putExtra(AlarmClock.EXTRA_MESSAGE,"DS alarm").putExtra(AlarmClock.EXTRA_SKIP_UI,false));
   }else finish();
+ }
+ void lamp(String action){
+  String label=action.matches("[0-9]+")?action+"%":action;
+  android.content.SharedPreferences prefs=getSharedPreferences("lamp",MODE_PRIVATE);
+  android.widget.EditText field=new android.widget.EditText(this);
+  field.setHint("Bulb IP, e.g. 192.168.1.42");
+  field.setText(prefs.getString("address",""));
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Mi light · "+label)
+   .setMessage("Use a compatible Yeelight LAN bulb on trusted Wi-Fi. Enter its private IP address. Check status before changing it.")
+   .setView(field).setPositiveButton("Check status",null).setNegativeButton("Cancel",(d,w)->finish())
+   .setOnCancelListener(d->finish()).show();
+  android.widget.Button check=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+  check.setOnClickListener(v->{
+   String ip=field.getText().toString().trim();
+   try{MiLamp.address(ip);}catch(Exception e){field.setError("Enter a private IPv4 address");return;}
+   field.setEnabled(false);check.setEnabled(false);dialog.setMessage("Reading "+ip+"…");
+   new Thread(()->{
+    try{
+     String status=MiLamp.run(ip,"status");
+     runOnUiThread(()->{
+      if(isFinishing()||isDestroyed())return;
+      prefs.edit().putString("address",ip).apply();
+      dialog.dismiss();
+      AlertDialog.Builder review=new AlertDialog.Builder(this).setTitle("Mi light · "+ip).setMessage("Current state: "+status).setNegativeButton("Close",(d,w)->finish()).setOnCancelListener(d->finish());
+      if(!action.equals("status"))review.setMessage("Current state: "+status+"\nChange to "+label+"?").setPositiveButton("Confirm",(d,w)->applyLamp(ip,action));
+      review.show();
+     });
+    }catch(Exception e){runOnUiThread(()->{
+     if(isFinishing()||isDestroyed())return;
+     field.setEnabled(true);check.setEnabled(true);
+     dialog.setMessage("No verified response. Check Wi-Fi, IP and Yeelight LAN Control. No change requested.");
+    });}
+   }).start();
+  });
+ }
+ void applyLamp(String ip,String action){
+  new Thread(()->{
+   String result;
+   try{result=MiLamp.run(ip,action);}catch(Exception e){result="Change unverified. Check the bulb before retrying.";}
+   String message=result;
+   runOnUiThread(()->{
+    if(!isDestroyed()&&!isFinishing())new AlertDialog.Builder(this).setTitle("Mi light · "+ip).setMessage(message)
+     .setPositiveButton("Close",(d,w)->finish()).setOnCancelListener(d->finish()).show();
+   });
+  }).start();
  }
  void error(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();finish();}
  void prompt(String msg,Intent next){

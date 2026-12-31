@@ -46,6 +46,7 @@ with sync_playwright() as p:
  for words,expected in [('Turn on the Mi light','turn on Mi light'),('Wipro light off','turn off Wipro light'),('Set realme light to 35%','set realme light to 35 percent')]:
   ask(words)
   panel=t.locator('#history .lightPanel').last
+  assert panel.locator('.miDirect').is_visible()==('Mi light' in words)
   panel.get_by_text('Review command').click()
   assert t.locator('.lightReview strong').inner_text()=='Alexa, '+expected
   t.locator('.lightReview').get_by_text('Cancel').click()
@@ -57,6 +58,10 @@ with sync_playwright() as p:
  ask('Open Alexa')
  assert t.locator('a[href*="/alexa#Intent"]').count()==1
  t.evaluate("go('Connections')")
+ t.locator('.lightPanel').get_by_label('Light',exact=True).select_option(label='Wipro light')
+ assert not t.locator('.miDirect').is_visible()
+ t.locator('.lightPanel').get_by_label('Light',exact=True).select_option(label='Mi light')
+ assert '/mi/status#Intent' in t.get_by_text('Check Mi light',exact=True).get_attribute('href')
  t.get_by_text('Instagram profiles',exact=True).click()
  t.get_by_text('Show Instagram profiles').click()
  t.locator('#igProfiles button').nth(1).click()
