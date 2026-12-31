@@ -238,24 +238,75 @@ async function checkSocial(){
  if(!out||locked)return
  if(!googleOK){out.textContent='Sign in to DS first, then check again.';return}
  out.replaceChildren()
+ const summary=document.createElement('strong')
+ out.append(summary)
+ const inbox=v=>v.account?.startsWith('Multiple Pages')?['Choose a Page',v.account,'crm']:
+  v.account&&Array.isArray(v.rows)?['Inbox accessible',v.account+' · '+v.rows.length+' recent conversations']:null
  const checks=[
-  ['Facebook','services/Facebook',v=>v.account&&!v.account.startsWith('Multiple Pages')&&Array.isArray(v.rows)?v.account+' · Inbox accessible · '+v.rows.length+' recent conversations':v.account],
-  ['Instagram','services/Instagram',v=>v.account&&!v.account.startsWith('Multiple Pages')&&Array.isArray(v.rows)?v.account+' · Inbox accessible · '+v.rows.length+' recent conversations':v.account],
-  ['Meta Ads','services/MetaAds',v=>v.rows?.length?v.rows.map(x=>x.split(' · ')[0]+(/ · (Insights · |Missing account ID)/.test(x)?' · Reporting unavailable':' · Report accessible')).join(', '):''],
-  ['WhatsApp phone','services/WhatsApp',v=>v.rows?.[0]],
-  ['WhatsApp webhook','meta/subscription',v=>v.state==='Subscribed'?'Subscribed · Delivery needs an incoming message':v.state+' · Check webhook setup in Meta'],
-  ['WhatsApp inbox','leads',v=>Array.isArray(v.leads)?(v.test?'Test number':'Live mode')+' · '+(v.leads.length?v.leads.length+' received':'No incoming messages recorded'):'']
+  ['Facebook','services/Facebook',inbox],
+  ['Instagram','services/Instagram',inbox],
+  ['Meta Ads','services/MetaAds',v=>{
+   if(!Array.isArray(v.rows)||!v.rows.length)return null
+   const reports=v.rows.map(x=>/ · (Insights · |Missing account ID)/.test(x)?x:
+    / · (No activity reported|.* clicks · .* impressions)/.test(x)?x.split(' · ')[0]+' · Report accessible':null)
+   if(reports.includes(null))return null
+   const n=reports.filter(x=>x.endsWith(' · Report accessible')).length
+   return [n===reports.length?'Reporting accessible':n?'Partial access':'Reporting blocked',reports.join('\n'),n===reports.length?null:'ads']
+  }],
+  ['WhatsApp phone','services/WhatsApp',v=>v.rows?.[0]?['Phone verified',v.rows[0]]:null],
+  ['WhatsApp webhook','meta/subscription',v=>v.state==='Subscribed'?['Subscribed','Meta has registered the callback. Check the inbox for delivery.']:
+    [v.state||'Unverified',v.state==='Messages disabled'?'Subscribe to messages in Meta.':v.state==='Different callback'?'Meta sends events elsewhere. Check before changing the callback.':'Verify the callback and messages subscription in Meta.','setup']],
+  ['WhatsApp inbox','leads',v=>{
+   if(!Array.isArray(v.leads))return null
+   const last=v.leads.reduce((n,x)=>Number.isFinite(x.at)?Math.max(n,x.at):n,0)
+   const mode=v.test?'Test number':'Live mode'
+   return v.leads.length?['Messages received',mode+' · '+v.leads.length+' received'+(last?' · Latest '+new Date(last).toLocaleString():'')]:
+    ['Delivery unverified',mode+' · No incoming messages recorded. Send a new message from another phone, then retry.','retry']
+  }]
  ]
+ function action(row,label,fn){
+  const b=document.createElement('button')
+  b.type='button';b.textContent=label;b.onclick=()=>fn(b);row.append(b)
+ }
  await Promise.all(checks.map(async ([label,path,describe])=>{
-  const row=document.createElement('p')
+  const row=document.createElement('section')
   out.append(row)
-  row.textContent=label+' · Checking…'
-  let result
-  try{
-   const v=await (path==='meta/subscription'?api(path,'POST',{}):api(path))
-   result=describe(v)||'Access unverified'
-  }catch(e){result=e.status===401?'Sign in to DS again':e.status===403&&path==='services/MetaAds'?'Choose Connect Meta Ads. '+e.message:e.message}
-  if(!locked&&row.isConnected)row.textContent=label+' · '+result
+  async function run(){
+   if(locked||!row.isConnected)return
+   row.dataset.state='pending'
+   row.replaceChildren()
+   const title=document.createElement('b'),detail=document.createElement('p')
+   title.textContent=label;detail.textContent='Checking…';row.append(title,detail)
+   summary.textContent='Checking connections…'
+   let result
+   try{
+    const v=await (path==='meta/subscription'?api(path,'POST',{}):api(path))
+    result=describe(v)
+   }catch(e){
+    const ads=path==='services/MetaAds'
+    const login=e.status===403&&['Facebook','Instagram','Meta Ads'].includes(label)
+    result=e.status===401?['Sign in required','Sign in to DS again.','signin']:
+     [login?'Access required':'Check failed',e.message,login?(ads?'ads':'meta'):'retry']
+   }
+   if(locked||!row.isConnected)return
+   const [state,text,next]=result||['Unverified','Unexpected response. Try again.','retry']
+   row.dataset.state=next?'attention':'ok'
+   title.textContent=label+' · '+state
+   detail.textContent=text
+   if(next==='meta'||next==='ads')action(row,next==='ads'?'Connect Meta Ads':'Connect Meta',b=>metaLogin(true,detail,b,next==='ads'))
+   if(next==='signin')action(row,'Go to sign-in',()=>document.querySelector('[data-google]')?.scrollIntoView({block:'center'}))
+   if(next==='crm')action(row,'Open CRM',()=>openCRMHere())
+   if(next==='setup')action(row,'Webhook setup',()=>{
+    const setup=document.querySelector('.metaPanel details')
+    setup.open=true;setup.scrollIntoView({block:'center'})
+   })
+   if(next)action(row,'Retry',run)
+   if(!out.querySelector('[data-state=pending]')){
+    const count=out.querySelectorAll('[data-state=attention]').length
+    summary.textContent=(count?count+' of '+checks.length+' checks need attention':'All checks passed')+' · '+new Date().toLocaleTimeString()
+   }
+  }
+  await run()
  }))
 }
 function requestService(text){
@@ -292,7 +343,7 @@ async function metaLogin(connect,info=document.getElementById('metaInfo'),trigge
     info.textContent='Finish in the Meta tab, then return here and choose Check connections.'
    }else location.assign(result.url)
   }
-  else {document.querySelectorAll('#serviceGrid [id]').forEach(el=>{if(/^result(Instagram|Facebook|MetaAds)$/.test(el.id))el.textContent=''})
+  else {$('#socialResults')?.replaceChildren();document.querySelectorAll('#serviceGrid [id]').forEach(el=>{if(/^result(Instagram|Facebook|MetaAds)$/.test(el.id))el.textContent=''})
    localStorage.removeItem('dsRememberMeta');syncMetaChoice(false);info.textContent='Meta login session ended.'}
  }catch(e){tab?.close();info.textContent=e.message;if(trigger)trigger.disabled=false}
 }

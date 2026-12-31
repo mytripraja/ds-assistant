@@ -27,9 +27,17 @@ with sync_playwright() as p:
  t.evaluate('askBrain(true,true)')
  assert 'professional Instagram' in t.inner_text('#history')
  t.click('#history button:has-text("Check connections")')
- t.wait_for_function("document.querySelectorAll('#socialResults p').length===6&&!document.querySelector('#socialResults').innerText.includes('Checking…')")
+ t.locator("#socialResults strong").filter(has_text="of 6").wait_for()
  for word in ['0 recent conversations','No saved Meta access','Connect Meta Ads','Messages disabled','No incoming messages']:
   assert word in t.inner_text('#socialResults'),t.inner_text('#socialResults')
+ assert t.locator("#socialResults [data-state=ok]").count()==1
+ assert "5 of 6" in t.inner_text("#socialResults strong")
+ t.route("**/api/leads",lambda r:r.fulfill(json={"test":True,"leads":[{"at":1700000000000,"text":"private body"}]}))
+ t.locator("#socialResults section").last.get_by_role("button",name="Retry").click()
+ t.locator("#socialResults strong").filter(has_text="4 of 6").wait_for()
+ assert "Latest" in t.inner_text("#socialResults") and "private body" not in t.inner_text("#socialResults")
+ t.locator("#socialResults").get_by_text("Webhook setup").click()
+ assert t.locator(".metaPanel details").evaluate("e=>e.open")
  t.evaluate("useService('MetaAds')")
  t.evaluate("window.crmLinked=()=>true")
  with t.expect_request('**/api/meta/start') as req:

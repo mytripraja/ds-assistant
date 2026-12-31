@@ -433,3 +433,10 @@ main .startGrid small{display:block;color:inherit;opacity:.82;margin-top:4px;fon
 main .startGrid button:hover{border-color:#28b69f}
 @media(max-width:520px){main .intro .startGrid button{padding:10px;font-size:14px}main .startGrid small{font-size:12px}}
 @media(max-height:740px){main .chatDesk .intro:before,main .startGrid small{display:none}}
+#socialResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));min-width:0}
+#socialResults>strong{grid-column:1/-1;padding:10px 0}
+#socialResults section{border:1px solid var(--border);border-inline-start:4px solid var(--border);padding:14px;border-radius:12px;overflow-wrap:anywhere;min-width:0}
+#socialResults [data-state=ok]{border-inline-start-color:#19b798}
+#socialResults [data-state=attention]{border-inline-start-color:#e5a33b}
+#socialResults p{font-size:14px;line-height:1.5;white-space:pre-line;margin:6px 0}
+#socialResults button{min-height:44px;margin:6px 6px 0 0}
