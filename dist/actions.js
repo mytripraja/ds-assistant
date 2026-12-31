@@ -216,8 +216,9 @@ function stripGreeting(s){
 function briefing(tomorrow=false){
  const target=tomorrow?offsetDate(day,1):day
  const due=data.filter(x=>x.kind==='Routine'?forToday(x,target)&&x.completed!==target:['Task','Request','Rent','Bill','Insurance','Important','Loan','Recurring','Event','Domain'].includes(x.kind)&&!x.done&&x.date&&(tomorrow?x.date===target:x.date<=target)&&x.completed!==target)
- due.sort((a,b)=>(a.date+(a.time||'99')).localeCompare(b.date+(b.time||'99')))
- const items=due.slice(0,10).map(x=>(x.date<target?'Overdue '+x.date+' · ':'')+(x.time?x.time+' · ':'')+x.title)
+ const dueOn=x=>x.kind==='Routine'?target:x.date
+ due.sort((a,b)=>(dueOn(a)+(a.time||'99')).localeCompare(dueOn(b)+(b.time||'99')))
+ const items=due.slice(0,10).map(x=>(dueOn(x)<target?'Overdue '+x.date+' · ':'')+(x.time?x.time+' · ':'')+x.title)
  const spend=money(total(group('Expense').filter(x=>x.date===day)))
  return [(tomorrow?'Tomorrow':'Today')+' · '+due.length+' due',...items,due.length>10?'Plus '+(due.length-10)+' more.':'',tomorrow?'':'Spent today · '+spend].filter(Boolean).join('\n')
 }

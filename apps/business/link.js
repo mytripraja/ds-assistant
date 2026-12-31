@@ -4,8 +4,33 @@ let peer=embedded?window.parent:window.opener,port,timer,timeout
 if(embedded)document.querySelector('#oneTab')?.remove()
 const pending=new Map()
 const connect=document.querySelector('#connect')
+const linkState=document.querySelector('#linkState')
+function showLink(text,checking=false){
+ linkState.hidden=!text
+ linkState.textContent=text
+ linkState.classList.toggle('checking',checking)
+}
+let ping=0,lastCheck=0
+function checkLink(resume=false){
+ if(!port)return
+ if(peer.closed)return disconnect('DS Assistant closed. Reconnect to continue.')
+ const now=Date.now()
+ // Timers can pause with the browser. Probe the approved channel again
+ // before declaring a timeout. A ping never counts as user activity.
+ if(document.hidden){ping=0;return}
+ if(resume||now-lastCheck>30000||now<lastCheck){
+  ping=0
+  showLink('Checking DS Assistant…',true)
+ }
+ lastCheck=now
+ if(ping&&now-ping>=90000)return disconnect('DS Assistant stopped responding. Reconnect and approve access.')
+ if(ping&&now-ping>=10000)showLink('Waiting for DS Assistant…',true)
+ if(!ping){ping=now;port.postMessage({path:'ping'})}
+}
+document.addEventListener('visibilitychange',()=>checkLink(true))
 function disconnect(text,path="close"){
  clearInterval(timer);timer=null;clearTimeout(timeout)
+ showLink('')
  port?.postMessage({path});port?.close();port=null
  for(const x of pending.values())x.reject(Error('Connection closed'))
  pending.clear()
@@ -19,9 +44,15 @@ function disconnect(text,path="close"){
 function request(){
  clearInterval(timer);timer=null;clearTimeout(timeout)
  if(!peer)return
+ showLink('Waiting for approval in DS Assistant…',true)
  document.querySelector('#status').textContent='Unlock DS Assistant and approve access in its window. Keep that window open.'
- timer=setInterval(()=>peer.postMessage('ds-business-request',origin),900)
+ const ask=()=>{
+  if(peer.closed)return disconnect('DS Assistant closed. Reconnect to continue.')
+  peer.postMessage('ds-business-request',origin)
+ }
+ timer=setInterval(ask,900)
  timeout=setTimeout(()=>disconnect('Connection timed out. Sign in to DS Assistant and try again.'),120000)
+ ask()
 }
 connect.onclick=()=>{
  if(port)return disconnect('Disconnected.')
@@ -31,7 +62,9 @@ connect.onclick=()=>{
  request()
 }
 window.addEventListener('message',e=>{
- if(!timer||e.origin!==origin||e.source!==peer||port)return
+ if(e.origin!==origin||!peer||e.source!==peer||port)return
+ if(e.data==='ds-business-reconnect'&&!timer)return request()
+ if(!timer)return
  if(e.data==='ds-reopen'){
   peer=null
   return disconnect('Assistant restarted. Click Connect DS Assistant to open a fresh link.')
@@ -45,12 +78,15 @@ window.addEventListener('message',e=>{
  clearInterval(timer);timer=null;clearTimeout(timeout)
  port=e.ports[0]
  const active=port
- let ping=0
+ ping=0
+ lastCheck=Date.now()
+ showLink('DS Assistant connected')
  port.onmessage=({data})=>{
   if(port!==active)return
-  ping=0
-  if(data.pong)return
   if(data.closed)return disconnect('DS Assistant locked or closed. Connect again.')
+  ping=0
+  if(linkState.classList.contains('checking'))showLink('DS Assistant connected')
+  if(data.pong)return
   const x=pending.get(data.id)
   if(!x)return
   pending.delete(data.id)
@@ -59,12 +95,7 @@ window.addEventListener('message',e=>{
  }
  connect.textContent=embedded?'Back to DS':'Disconnect'
  document.querySelector('#start').hidden=true
- timer=setInterval(()=>{
-  if(peer.closed)return disconnect('DS Assistant closed. Reconnect to continue.')
-  if(document.hidden){ping=0;return}
-  if(ping&&Date.now()-ping>90000)return disconnect('DS Assistant stopped responding. Reconnect and approve access.')
-  if(!ping){ping=Date.now();port.postMessage({path:'ping'})}
- },10000)
+ timer=setInterval(checkLink,10000)
  window.dispatchEvent(new Event('linked'))
 })
 let lastInput=0

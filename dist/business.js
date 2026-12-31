@@ -6,6 +6,12 @@ function startBusiness(draft){
  go('Chat');updateChat()
 }
 function businessCommand(s){
+ const insight=deskInsight(s)
+ if(insight){
+  turns.push({role:'user',content:s},{role:'assistant',...insight})
+  updateChat()
+  return true
+ }
  const notify=s.match(/^(?:draft |send )?(?:an? )?email notification(?: to me)?(?:[: ]+(.+))?$/i)
  if(notify&&googleOK&&notificationOwner){turns.push({role:'user',content:s});draftNotification(notify[1]);return true}
  if(/\b(daily|weekly) business report\b/i.test(s)){
@@ -22,6 +28,79 @@ function businessCommand(s){
  const local=date&&time?new Date(date+'T'+time):null
  startBusiness({kind:'schedule',text,type,date:local&&!isNaN(+local)?local.toISOString():''})
  return true
+}
+
+// Answer from the unlocked vault. Keep each follow-up scoped to the last turn
+// in this conversation, and recalculate from records rather than prior totals.
+function deskInsight(input){
+ const q=input.toLowerCase().trim().replace(/[’']/g,'').replace(/[.,!?“”"]/g,' ').trim().replace(/\s+/g,' ')
+  .replace(/^(?:hi|hey|hello) (?:ds |d s )?/,'').replace(/^(?:(?:can|could|would) you )?(?:please )?/,'').replace(/ please$/,'')
+ const previous=turns.at(-1)?.insight
+ const more=q.replace(/^(?:(?:how|what) about |and |show (?:me )?|just |only )/,'')
+ if(/^(?:what do i (?:need to do|have to do|have)|whats (?:on my schedule|on my plate|due)|plan my day for) (today|tomorrow)$/.test(q)||
+    previous==='day'&&/^(today|tomorrow)$/.test(more)){
+  return {insight:'day',content:briefing(q.endsWith('tomorrow'))}
+ }
+ if(/^(?:how much (?:did i spend|have i spent|i spent)|(?:show (?:me )?|what (?:is|are) |whats )?(?:my )?(?:expenses|spending)(?: for)?) (this|last) month$/.test(q)||
+    previous==='expenses'&&/^(this|last) month$/.test(more)){
+  const last=q.endsWith('last month')
+  const end=last?offsetDate(day.slice(0,7)+'-01',-1):day
+  const expenses=group('Expense').filter(x=>x.date>=end.slice(0,7)+'-01'&&x.date<=end)
+  const monthName=new Date(end+'T12:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})
+  return {insight:'expenses',content:expenses.length?
+   'Recorded spending for '+monthName+' · '+reportTotal(expenses,['amount'])+' across '+expenses.length+' '+(expenses.length===1?'expense':'expenses')+'.':
+   'You have no expenses recorded for '+monthName+'.'}
+ }
+ const follow=/^(?:(?:(?:which|what) (?:customers|clients|leads) need|who needs) (?:a )?follow[ -]?up|who (?:do i need to|should i) follow[ -]?up with|(?:list |show (?:me )?)?(?:my |customer )?follow[ -]?ups)(?: (?:for )?(?:today|tomorrow|overdue))?$/.test(q)||
+  /^(?:show (?:me )?)?(?:my )?overdue follow[ -]?ups$/.test(q)||
+  previous==='follow'&&/^(today|tomorrow|overdue|all)$/.test(more)
+ const domains=/^(?:(?:which|what) (?:of my |my )?domains (?:are )?(?:expiring|expire|need renewal|are due)|(?:show (?:me )?|list )?(?:my )?(?:upcoming )?domain renewals)(?: soon| in the next 30 days)?$/.test(q)
+ const business=/^(?:check my business(?: and tell me what needs (?:my )?attention)?|(?:what|which items) needs? (?:my )?attention(?: (?:in my business|today))?|business check|business briefing)$/.test(q)
+ if(!follow&&!domains&&!business)return null
+
+ const tasks=linkedTasks().filter(x=>!x.done)
+ const crm=group('CRM')
+ const byId=new Map([...crm,...group('BusinessContact')].map(x=>[x.id,x]))
+ const isFollow=x=>x.kind==='Task'&&(x.leadId||/^follow[ -]?up (?:with|on) /i.test(x.title))
+ const followUps=[
+  ...crm.filter(x=>x.module==='activities'&&x.stage!=='Completed').map(x=>({
+   title:[byId.get(x.related)?.title,x.title].filter(Boolean).join(' · '),date:x.due
+  })),
+  ...tasks.filter(isFollow)
+ ]
+ const order=(a,b)=>(a.date||'z').localeCompare(b.date||'z')||(a.time||'z').localeCompare(b.time||'z')
+ const tomorrow=offsetDate(day,1)
+ const due=x=>!x.date?'No date':x.date<day?'Overdue · '+workLabel(x.date):x.date===day?'Today':x.date===tomorrow?'Tomorrow':workLabel(x.date)
+ const describe=x=>[due(x),x.time,x.title].filter(Boolean).join(' · ')
+ const list=(title,items,format,limit=8)=>[title+' ('+items.length+')',...items.slice(0,limit).map(format),
+  items.length>limit?'Plus '+(items.length-limit)+' more.':''].filter(Boolean).join('\n')
+ if(follow){
+  const period=q.match(/\b(today|tomorrow|overdue)\b/)?.[1]
+  const rows=followUps.filter(x=>!period||(period==='overdue'?x.date&&x.date<day:x.date===(period==='today'?day:tomorrow))).sort(order)
+  const label=period==='overdue'?'Overdue follow-ups':'Open follow-ups'+(period?' for '+period:'')
+  return {insight:'follow',content:rows.length?list(label,rows,describe):label+' · none saved in CRM or Tasks.'}
+ }
+ const horizon=offsetDate(day,30)
+ const isDomain=x=>x.kind==='Domain'||x.section==='Domains'
+ const renewals=tasks.filter(isDomain).map(x=>({
+  title:x.title,date:x.exactDate||(!x.workMonth?x.date:''),month:x.workMonth
+ })).filter(x=>x.date?x.date<=horizon:x.month&&x.month<=horizon.slice(0,7))
+  .sort((a,b)=>(a.date||a.month+'-31').localeCompare(b.date||b.month+'-31'))
+ const renewal=x=>x.date?describe(x):new Date(x.month+'-01T12:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'})+' · exact date unknown · '+x.title
+ if(domains)return {insight:'domains',content:renewals.length?list('Domain renewals through '+workLabel(horizon)+' · including overdue and possible dates',renewals,renewal):
+  'No overdue domain renewals or renewals due in the next 30 days on file.'}
+
+ const sections=[]
+ const addSection=(title,items,format=x=>x.title)=>{if(items.length)sections.push(list(title,items,format,3))}
+ addSection('Follow-ups due or overdue',followUps.filter(x=>x.date&&x.date<=day).sort(order),describe)
+ addSection('Deals due or overdue',crm.filter(x=>x.module==='deals'&&!['Lost','Won'].includes(x.stage)&&x.due&&x.due<=day)
+  .map(x=>({title:x.title,date:x.due})).sort(order),describe)
+ addSection('New leads',crm.filter(x=>x.module==='leads'&&x.stage==='New'&&!x.converted))
+ addSection('Failed posts',group('SocialPost').filter(x=>x.status==='Failed'&&!x.cancelled),x=>x.title||'Check Planner')
+ addSection('Domain renewals · overdue or possible in 30 days',renewals,renewal)
+ addSection('Other work due or overdue',tasks.filter(x=>!isFollow(x)&&!isDomain(x)&&x.date&&x.date<=day).sort(order),describe)
+ addSection('Follow-ups without a date',followUps.filter(x=>!x.date))
+ return {insight:'business',content:sections.join('\n\n')||'Nothing urgent in your saved tasks, CRM activities, leads, deals, domain renewals or posts.'}
 }
 function localStamp(date){
  if(!date||!Number.isFinite(+new Date(date)))return ''
@@ -221,16 +300,17 @@ function businessPanel(p){
  return '<section class=business><p role=status id=bizStatus></p>'+h+'</section>'
 }
 
-function businessReport(days,end){
- const start=offsetDate(end,1-days)
- const during=kind=>group(kind).filter(x=>x.date>=start&&x.date<=end)
- const total=(items,fields,unit='₹')=>{
+function reportTotal(items,fields,unit='₹'){
   if(!items.length)return 'no records'
   const values=items.flatMap(x=>fields.map(k=>x[k]??(k==='igst'?0:NaN)))
   if(values.some(v=>!String(v).trim()||!Number.isFinite(Number(v))))return 'incomplete records'
   const sum=values.reduce((n,x)=>n+Math.round(Number(x)*100),0)/100
   return unit==='₹'?money(sum):sum+' '+unit
- }
+}
+function businessReport(days,end){
+ const start=offsetDate(end,1-days)
+ const during=kind=>group(kind).filter(x=>x.date>=start&&x.date<=end)
+ const total=reportTotal
  const posts=during('SocialPost').filter(x=>x.remote&&!x.cancelled)
  const tasks=during('Task')
  return ['# '+(days===1?'Daily':'Weekly')+' business report',start+' to '+end+' · DS vault snapshot · local dates','',
@@ -279,7 +359,7 @@ function dueReports(){
 // A private channel to the approved production business tab only.
 if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.deepusiva.com'){
  const businessOrigins=['https://deepusiva-business.pages.dev','https://business.deepusiva.com']
- let peer,link,asking=false,resume,frame,deadline
+ let peer,link,asking=false,resume,frame,deadline,peerOrigin=businessOrigins[0]
  function exitCRM(){
   clearTimeout(deadline)
   frame?.remove()
@@ -313,8 +393,13 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
  }
  window.crmLinked=()=>!!link
  window.openDSBusiness=()=>{
-  if(peer&&!peer.closed){peer.focus();return}
-  peer=window.open(businessOrigins[0]+'/','_blank')
+  if(peer&&!peer.closed){
+   peer.focus()
+   if(!link)peer.postMessage('ds-business-reconnect',peerOrigin)
+   return
+  }
+  peerOrigin=businessOrigins[0]
+  peer=window.open(peerOrigin+'/','_blank')
   if(!peer)$('#metaInfo').textContent='Allow pop-ups for DS Business.'
  }
  const stop=()=>{link?.postMessage({closed:true});link?.close();link=null}
@@ -341,7 +426,11 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
    clearTimeout(deadline)
    frame.style.display='block'
    document.querySelector('#metaInfo')?.replaceChildren('CRM ready.')
-  }else exitCRM()
+  }else{
+   exitCRM()
+   peer=e.source
+   peerOrigin=e.origin
+  }
   const channel=new MessageChannel(),port=channel.port1
   link=port
   port.onmessage=async({data:q})=>{

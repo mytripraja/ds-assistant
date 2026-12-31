@@ -464,7 +464,7 @@ function chatGroups(){
 function threadMenu(){
  const groups=chatGroups()
  if(!groups.some(g=>g.id===threadId))groups.unshift({id:threadId,title:'New conversation'})
- return '<div class="threadPicker">'+button('History','openChats()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'<details class="dsMore"><summary aria-label="More chat tools" title="More chat tools">•••</summary><div><b>Chat tools</b>'+button('File','askFile()')+button('Web','openWebSearch()')+button('Memory','openMemory()')+button('Projects','openProjects()')+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+'</div></details></div>'
+ return '<div class="threadPicker">'+button('History','openChats()')+'<select aria-label="Conversation" onchange="switchThread(this.value)">'+groups.map(g=>'<option value="'+esc(g.id)+'" '+(g.id===threadId?'selected':'')+'>'+esc((g.pinned?'★ ':'')+g.title)+'</option>').join('')+'</select>'+button('New chat','switchThread()')+'<details class="dsMore"><summary aria-label="More chat tools" title="More chat tools">•••</summary><div><b>Chat tools</b>'+button('Business check',"askSaved('business')")+button('File','askFile()')+button('Web','openWebSearch()')+button('Memory','openMemory()')+button('Projects','openProjects()')+button('New task','reviewChatTask()')+button('Hey DS','startHandsFree()')+'</div></details></div>'
 }
 function openChats(){
  if(chatBusy||locked)return

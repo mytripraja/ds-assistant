@@ -15,6 +15,9 @@ button.primary{background:#225dd6;border-color:#225dd6;color:white}button.primar
 button:disabled{opacity:.6;cursor:wait}
 h1,h2,h3{margin:0;letter-spacing:-.025em}h1{font-size:25px}h2{font-size:17px}h3{font-size:15px}
 small,p{color:#5a6982}#status{margin:6px 0 20px}
+#linkState{color:#116459;font-size:13px;font-weight:600}
+#linkState::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:currentColor}
+#linkState.checking{color:#86500b}
 article,.metrics a,#start,.results{background:white;border:1px solid #dde4ee;border-radius:11px;padding:20px;box-shadow:0 2px 5px #21325005;overflow-wrap:anywhere}
 article{margin:12px 0}article p{white-space:pre-wrap}article div,article button{margin-top:10px}
 #start{padding:clamp(22px,5vw,68px);background:linear-gradient(110deg,white,#e4edff)}

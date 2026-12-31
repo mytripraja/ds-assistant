@@ -37,15 +37,23 @@ with sync_playwright() as p:
  tab.get_by_text('Save and open Tasks').click()
  assert tab.evaluate('talk===null && page==="Tasks"')
  assert 'Wi-Fi' in tab.locator('body').inner_text()
- tab.evaluate('''async()=>{
+ tab.evaluate('''()=>{
   window.sent=[]
   api=async(path,method,body)=>{if(path==='status')return {ai:true};sent.push(body.message);return {answer:"sample reply"}}
   cloudAI=true;provider="Gemini";turns=[];go('Chat')
-  for(const q of ['Explain rain','Explain snow','Compare']){
-   if(q==='Compare')document.querySelector('#includeReply').checked=true
-   document.querySelector('#chatInput').value=q
-   await askBrain()
-  }
  }''')
- assert tab.evaluate('sent')==['Explain rain','Explain snow','Previous answer: sample reply\nFollow-up: Compare']
+ for index,question in enumerate(['Explain rain','Explain snow','Compare']):
+  if question=='Compare':tab.locator('#includeReply').check()
+  tab.fill('#chatInput',question)
+  tab.press('#chatInput','Enter')
+  review=tab.locator('#ds-review')
+  review.wait_for()
+  assert tab.evaluate('sent.length')==index
+  if question=='Compare':assert 'Explain snow' in review.inner_text()
+  review.get_by_text('Confirm',exact=True).click()
+  tab.wait_for_function('n=>sent.length===n&&!chatBusy',arg=index+1)
+ sent=tab.evaluate('sent')
+ assert sent[:2]==['Reply in English only. Explain rain','Reply in English only. Explain snow']
+ assert 'You: Explain snow\nDS (unverified): sample reply\nFollow-up: Compare' in sent[2]
+ print('Offline conversation, review before sending and opt-in follow-up passed')
  b.close()

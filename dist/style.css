@@ -383,6 +383,8 @@ main :is(.metaPanel,.metaPrompt)>div button:first-child{background:#98efdd;color
 .chatLibrary section>div>button:first-child{text-align:left;flex:1 1 210px;min-width:0;overflow-wrap:anywhere}
 .chatLibrary small{display:block;font-weight:400;opacity:.8}
 #history .messageTools{display:flex;gap:5px;justify-content:flex-start;margin-top:6px}
+#history .insightTools{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#history .insightTools button{font-size:14px;min-height:40px;padding:7px 12px;margin:0}
 #history .messageTools button,.chatLibrary button{font-size:13px;padding:6px 10px;min-height:34px}
 @media(max-width:560px){.chatLibrary section>div>button:first-child{flex-basis:100%}.threadPicker button{padding:6px 9px}}
 dialog.fileReview{box-sizing:border-box;width:min(94vw,610px);max-height:90dvh;overflow:auto;padding:20px;border:1px solid #c9d4e2;border-radius:18px;background:#fff;color:#162d45;font:15px/1.5 system-ui;color-scheme:light}

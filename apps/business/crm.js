@@ -120,6 +120,12 @@ function dashboard(home){
    const when=!next.due?'No due date':next.due<today?'Overdue · '+next.due:next.due===today?'Due today':next.due
    btn(focus,next.title+' →',()=>detail(next),'nextItem')
    el(focus,'p',[when,byId(next.related)?.title].filter(Boolean).join(' · '))
+   const overdue=dated.filter(x=>x.due<today).length
+   const dueToday=dated.filter(x=>x.due===today).length
+   if(pending.length>1){
+    const counts=[overdue&&overdue+' overdue',dueToday&&dueToday+' due today',pending.length-dated.length&&(pending.length-dated.length)+' without a date'].filter(Boolean)
+    if(counts.length)link(focus,counts.join(' · ')+' →','activities')
+   }
   }else el(focus,'h2','Add a lead or plan your next follow-up')
   const tools=el(focus,'div','','tools')
   for(const [module,title] of [['leads','+ New lead'],['activities','+ Follow-up'],['deals','+ New deal']])

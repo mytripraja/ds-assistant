@@ -27,10 +27,41 @@ with sync_playwright() as p:
  t.bring_to_front()
  t.locator('#ds-review button').first.click()
  app.locator('.metrics').wait_for()
+ app.add_init_script("""{
+  const every = window.setInterval
+  window.setInterval = (fn, ms, ...args) => {
+   if(ms === 10000) window.heartbeat = fn
+   return every(fn, ms, ...args)
+  }
+ }""")
  app.reload()
  app.locator('.metrics').wait_for()
  assert not t.locator('#ds-review').count()
  t.evaluate("window.previousIdle=idle")
+ app.bring_to_front()
+ app.evaluate("""() => {
+  const now=Date.now
+  document.dispatchEvent(new Event('visibilitychange'))
+  Date.now=()=>now()+100000
+  window.heartbeat()
+  Date.now=now
+ }""")
+ app.locator('#linkState').filter(has_text='DS Assistant connected').wait_for()
+ assert t.evaluate("idle===window.previousIdle")
+ assert not app.locator('#start').is_visible()
+ print('Suspended tab rechecked the channel without extending the idle lock',flush=True)
+ t.evaluate("""() => {
+  for(const [due,title] of [[day,'Call today'],[offsetDate(day,-1),'Call earlier'],['','Call later']]){
+   data.push({id:crypto.randomUUID(),kind:'CRM',module:'activities',date:day,stage:'Open',due,title})
+  }
+ }""")
+ app.locator('#refresh').click()
+ app.locator('.salesFocus a').filter(has_text='1 overdue · 1 due today · 1 without a date').wait_for()
+ assert 'Call earlier' in app.locator('.nextItem').inner_text()
+ assert 'Call earlier' in t.evaluate("deskInsight('Which customers need a follow-up?').content")
+ print('CRM home and Assistant see the same open activities',flush=True)
+ t.evaluate("window.previousIdle=idle")
+ app.wait_for_timeout(1050)
  app.get_by_text('Social inbox').click()
  t.wait_for_function("idle!==window.previousIdle")
  print('CRM reload resumed and real activity reset idle lock',flush=True)
@@ -77,10 +108,20 @@ with sync_playwright() as p:
  print('Approved cross-origin connection, accounts, encrypted customer, follow-up draft, disconnect passed')
  t.bring_to_front()
  t.evaluate("location.hash='connections'")
+ t.wait_for_function('!crmLinked()')
+ t.get_by_text('Open DS Business ↗').click()
+ t.locator('#ds-review button').first.wait_for()
+ assert app.locator('#start').is_visible()
+ t.locator('#ds-review button').first.click()
+ app.locator('.metrics').wait_for()
+ app.get_by_text('Disconnect',exact=True).click()
+ print('Reconnecting an open tab requested fresh approval',flush=True)
+ t.bring_to_front()
  t.get_by_text('Use CRM in this tab',exact=True).click()
  t.locator('#ds-review button').first.click()
  crm=t.frame_locator('iframe[title="DS Business CRM"]')
  crm.locator('.metrics').wait_for()
+ crm.locator('a[href="#customers"]').focus()
  crm.locator('a[href="#customers"]').click()
  crm.get_by_text('Acme',exact=True).wait_for()
  crm.get_by_text('Back to DS').click()
@@ -90,7 +131,7 @@ with sync_playwright() as p:
  app2.set_default_timeout(30000)
  app2.goto('https://business.deepusiva.com/')
  with app2.expect_popup() as opened:
-  app2.locator('#connect').click()
+  app2.locator('#launch').click()
  assistant=opened.value
  assistant.locator('#unlock').wait_for()
  for i in assistant.locator('#unlock input').all():i.fill('test-only-12345678')

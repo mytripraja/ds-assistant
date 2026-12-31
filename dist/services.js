@@ -372,10 +372,41 @@ async function useService(name){
 function chatTool(label,path,action){
  return '<button type="button" class="chatTool" title="'+label+'" aria-label="'+label+'" onclick="'+action+'"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg><span>'+label+'</span></button>'
 }
+const savedQuestions={
+ business:'Check my business and tell me what needs my attention.',
+ follow:'Which customers need a follow-up?',
+ overdue:'Show overdue follow-ups',
+ domains:'Which domains are expiring soon?',
+ expenses:'How much did I spend this month?',
+ previous:'How much did I spend last month?',
+ day:'What do I need to do today?',
+ next:'What do I need to do tomorrow?'
+}
+function askSaved(topic){
+ const input=$('#chatInput')
+ if(!input||locked||chatBusy||!Object.hasOwn(savedQuestions,topic))return
+ if(input.value.trim()){
+  input.focus()
+  $('#voiceReview').textContent='Send or clear your draft before checking saved records.'
+  return
+ }
+ input.value=savedQuestions[topic]
+ askBrain()
+}
+function insightTools(topic){
+ const ask=(label,key)=>button(label,"askSaved('"+key+"')")
+ let buttons=''
+ if(topic==='business')buttons=ask('Follow-ups','follow')+ask('Renewals','domains')+ask('Spending','expenses')+ask('My day','day')
+ if(topic==='day')buttons=ask('Tomorrow','next')+button('Open Tasks',"go('Tasks')")
+ if(topic==='follow')buttons=ask('Overdue only','overdue')+ask('All follow-ups','follow')
+ if(topic==='domains')buttons=button('Open Domains',"go('Domains')")
+ if(topic==='expenses')buttons=ask('Last month','previous')+button('Open Expenses',"go('Expenses')")
+ return '<small>From saved DS records</small><div class="insightTools">'+buttons+'</div>'
+}
 function simpleChat(){
  const last=turns.at(-1)
  const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include chat and records · Preview first</label>'
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+timerCard(t,i)+(t.lightRequest?lightPanel(t.lightRequest):'')+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.insight&&t===last?insightTools(t.insight):'')+timerCard(t,i)+(t.lightRequest?lightPanel(t.lightRequest):'')+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome=`<div class=intro><h2>What can I help with?</h2>
  <div class=startGrid>
  <button onclick="go('Today')"><b>My day</b><small>Tasks and routines</small></button>
