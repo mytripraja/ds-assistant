@@ -15,6 +15,8 @@ public class Review extends Activity {
   String base="dsphone://review/";
   if(url==null){
    prompt("Open DS Assistant on this phone?",new Intent(Intent.ACTION_VIEW,Uri.parse("https://assistant.deepusiva.com/#connections")));
+  }else if(url.equals(base+"alarms")){
+   prompt("View and edit alarms in Clock?",new Intent(AlarmClock.ACTION_SHOW_ALARMS));
   }else if(url.equals(base+"google")||url.equals(base+"alexa")){
    boolean google=url.endsWith("google");
    prompt("Open "+(google?"Google Home":"Alexa")+" to choose your device?",getPackageManager().getLaunchIntentForPackage(google?"com.google.android.apps.chromecast.app":"com.amazon.dee.app"));

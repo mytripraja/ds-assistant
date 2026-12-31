@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.ds.handoff" android:versionCode="1" android:versionName="1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.ds.handoff" android:versionCode="2" android:versionName="1.1">
  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
  <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
  <queries><package android:name="com.google.android.apps.chromecast.app"/><package android:name="com.amazon.dee.app"/></queries>

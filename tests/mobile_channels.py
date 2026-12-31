@@ -37,6 +37,23 @@ with sync_playwright() as p:
  t.locator('.actionCard').get_by_text('Confirm').click()
  t.locator('a[href*="/2200#Intent"]').wait_for()
  assert t.evaluate("group('Alarm').length")==1
+ t.evaluate("""() => {
+  window.lightSpeech=[]
+  speechSynthesis.getVoices=()=>[{localService:true,lang:'en-IN'}]
+  window.SpeechSynthesisUtterance=class{constructor(text){this.text=text}}
+  speechSynthesis.speak=u=>{lightSpeech.push(u.text);u.onend()}
+ }""")
+ for words,expected in [('Turn on the Mi light','turn on Mi light'),('Wipro light off','turn off Wipro light'),('Set realme light to 35%','set realme light to 35 percent')]:
+  ask(words)
+  panel=t.locator('#history .lightPanel').last
+  panel.get_by_text('Review command').click()
+  assert t.locator('.lightReview strong').inner_text()=='Alexa, '+expected
+  t.locator('.lightReview').get_by_text('Cancel').click()
+  assert t.evaluate("lightSpeech.length")==0
+ panel.get_by_text('Review command').click()
+ t.locator('.lightReview').get_by_text('Speak to Alexa').click()
+ assert t.evaluate('lightSpeech')==['Alexa, set realme light to 35 percent']
+ assert t.evaluate("!lightRequest('turn on the Mi light and unlock door')&&!lightRequest('set Wipro light to 101%')")
  ask('Open Alexa')
  assert t.locator('a[href*="/alexa#Intent"]').count()==1
  t.evaluate("go('Connections')")

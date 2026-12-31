@@ -202,6 +202,15 @@ async function askBrain(spoken=false,voiceOnly=false){
  if(!s)return
  if(new TextEncoder().encode(s).length>1200)return alert('Please shorten your message.')
  if(cloudMode&&applyTimeReply(s))return
+ const light=cloudMode&&typeof lightRequest==='function'&&lightRequest(s)
+ if(light){
+  turns.push({role:'user',content:s},{role:'assistant',content:'Review the light and action below. Nothing has been spoken to your speaker yet.',lightRequest:light})
+  updateChat();return
+ }
+ if(cloudMode&&/^(?:show|open|view|manage) (?:my )?alarms?[.?!]*$/i.test(s)){
+  turns.push({role:'user',content:s},{role:'assistant',content:'Tap View alarms to check or change your alarms in Android Clock using DS Phone 1.1.',phoneTools:true})
+  updateChat();return
+ }
  if(cloudMode&&/^(?:hey ds[, ]+)?(?:(?:please |can you )?(?:open |launch |control )?(?:google home|alexa|smart home)\b|(?:turn|switch) (?:on|off) (?:the |my )?(?:[a-z]+ ){0,3}(?:lights?|bulbs?|fans?|plugs?|tv|ac|switches?)\b)/i.test(s)){
   turns.push({role:'user',content:s},{role:'assistant',content:'Choose Google Home or Alexa to finish in the device app. No device has changed.',phoneTools:true})
   updateChat();return

@@ -69,8 +69,60 @@ function syncMetaChoice(checked){
 function phoneLink(path,label){
  return '<a class="phoneLink" href="intent://review/'+path+'#Intent;scheme=dsphone;package=app.ds.handoff;end">'+label+'</a>'
 }
+function lightNames(){
+ return ['Mi light','Wipro light','realme light','Bedroom light','Living room light','Kitchen light','Hall light','Office light','All lights']
+}
+function lightRequest(text){
+ const q=text.toLowerCase().trim().replace(/^(?:hey ds[, ]+)?(?:can you |could you )?(?:please )?/,'').replace(/[.!?]+$/,'').replace(/\breal me\b/g,'realme').replace(/\bme light\b/g,'mi light').replace(/\bbulb\b/g,'light').replace(/\s+/g,' ')
+ const match=q.match(/^(?:turn|switch) (on|off) (?:the |my )?(.+)$/)||q.match(/^set (?:the |my )?(.+) to (\d{1,3}) ?(?:%|percent)$/)
+ const reverse=q.match(/^(?:turn |switch )?(?:the |my )?(.+) (on|off)$/)
+ if(!match&&!reverse)return
+ const [name,mode]=reverse?[reverse[1],reverse[2]]:/^\d+$/.test(match[2])?[match[1],Number(match[2])]:[match[2],match[1]]
+ const target=lightNames().find(n=>n.toLowerCase()===name)
+ if(!target||typeof mode==='number'&&(mode<1||mode>100))return
+ return {target,mode}
+}
+function lightPanel(request){
+ const target=request?.target||'Mi light',mode=request?.mode||'on'
+ return '<section class="lightPanel"><b>Light controls</b><small>Use the exact name in the Alexa app. These are presets, not detected devices.</small>'+
+ '<label>Light<select aria-label="Light">'+lightNames().map(n=>'<option '+(n===target?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
+ '<label>Action<select aria-label="Light action">'+['on','off','brightness'].map(n=>'<option '+(n===(typeof mode==='number'?'brightness':mode)?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
+ '<label>Brightness (%)<input type=number min=1 max=100 step=1 value="'+(Number.isInteger(mode)?mode:50)+'"></label>'+
+ '<button type=button onclick="reviewLight(this)">Review command</button><small role=status></small>'+
+ '<details><summary>Set up your lights</summary>Pair each bulb in its manufacturer’s app. In Alexa, link the supported skill for that model and discover devices. Match the names above and test by voice first. Use the same room group in Alexa for multiple lights.</details></section>'
+}
+function reviewLight(button){
+ if(locked)return
+ const panel=button.closest('.lightPanel'),[light,action]=panel.querySelectorAll('select'),level=panel.querySelector('input')
+ const name=light.value,mode=action.value,status=panel.querySelector('[role=status]')
+ if(!lightNames().includes(name)||!['on','off','brightness'].includes(mode))return
+ if(mode==='brightness'&&(!level.value||!level.reportValidity())){status.textContent='Choose 1 to 100 percent.';return}
+ const command='Alexa, '+(mode==='brightness'?'set '+name+' to '+Number(level.value)+' percent':'turn '+mode+' '+name)
+ const d=document.createElement('dialog')
+ d.className='lightReview'
+ d.innerHTML='<strong></strong><p>Your phone will say this aloud. Nearby Alexa devices may respond. Talk will stop. Verify the result in Alexa.</p><button type=button>Speak to Alexa</button> <button type=button>Edit</button> <button type=button>Cancel</button>'
+ d.querySelector('strong').textContent=command
+ const [speak,edit,cancel]=d.querySelectorAll('button')
+ edit.onclick=()=>{d.close();light.focus()}
+ cancel.onclick=()=>{d.close();status.textContent='Cancelled. Nothing spoken.'}
+ d.onclose=()=>d.remove()
+ speak.onclick=e=>{
+  if(!e.isTrusted||locked||document.hidden||!panel.isConnected||!d.open)return
+  d.close()
+  const voice=englishVoices().find(v=>v.localService)
+  if(!voice){status.textContent='No local English voice available. Say the command yourself near the Echo.';return}
+  disableMode()
+  const utterance=new SpeechSynthesisUtterance(command)
+  utterance.voice=voice;utterance.lang=voice.lang;utterance.rate=.9
+  status.textContent='Speaking…'
+  utterance.onend=()=>status.textContent='Spoken. Check the light or Alexa for the result.'
+  utterance.onerror=()=>status.textContent='Playback interrupted. Check the light before retrying.'
+  window.speechSynthesis.speak(utterance)
+ }
+ document.body.append(d);d.showModal();edit.focus()
+}
 function phoneTools(){
- return '<section class=metaPanel><strong>Phone and smart home</strong><small>Android · Install DS Phone first. Choose a device and finish in its app. DS cannot verify device state.</small><div>'+button('New alarm',"newPhoneAlarm()")+phoneLink('google','Google Home')+phoneLink('alexa','Alexa')+'</div></section>'
+ return '<section class=metaPanel><strong>Phone and smart home</strong><small>Android · Install DS Phone first. Choose a device and finish in its app. DS cannot verify device state.</small><div>'+button('New alarm',"newPhoneAlarm()")+phoneLink('alarms','View alarms')+phoneLink('google','Google Home')+phoneLink('alexa','Alexa')+'</div></section>'
 }
 function newPhoneAlarm(){
  go('Chat')
@@ -118,7 +170,7 @@ async function instagramProfiles(){
  }catch(e){panel.textContent=e.message}
 }
 function connections(){
- return phoneTools()+opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label class=connectionChoice><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
+ return phoneTools()+lightPanel()+opsPanel()+'<p role=status data-setup>'+esc(setupSummary())+'</p>'+button('Recheck sign-in and setup','checkGoogle()')+'<p>Choose a service to see what DS can read. Google access expires separately. Nothing here goes to AI automatically.</p><label class=connectionChoice><input type=checkbox onchange="rememberPreviews(this.checked)" '+(sessionStorage.dsRememberPreviews?'checked':'')+'> Keep new read-only Google connections encrypted in this tab across auto-locks until Google access expires.</label>'+loginButtons()+
  '<section class=metaPanel><strong>Facebook, Instagram and Meta Ads</strong><details><summary>Instagram profiles</summary><p>Use Connect Meta to share each Facebook Page linked to a Business or Creator profile. Reconnecting replaces the current login, so include existing Pages too.</p><button type=button onclick="instagramProfiles()">Show Instagram profiles</button> <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer">Open personal Instagram ↗</a><small>Personal inboxes are available only in Instagram.</small><div id=igProfiles></div></details><details id=waSetup><summary>WhatsApp webhook setup</summary><p>Callback URL · https://assistant.deepusiva.com/api/whatsapp/webhook</p><button type=button onclick="copyWebhookToken(this)">Copy private verification token</button><p>Paste only into the WhatsApp webhook settings for DeepuSiva Connect and subscribe to messages.</p></details><button type=button onclick="openCRMHere()">Use CRM in this tab</button><button type=button onclick="openDSBusiness()">Open DS Business ↗</button><a href="/desk/">Use the integrated inbox</a>'+metaPreference(true)+'<div>'+button('Connect Meta','metaLogin(true)')+button('Connect Meta Ads','metaLogin(true,undefined,this,true)')+button('End Meta session' ,'metaLogin(false)')+'</div><small id=metaInfo role=status>Facebook and Instagram use Connect Meta. Ads has a separate login. WhatsApp uses the business number below.</small><button id=checkSocial onclick="checkSocial()">Check connections</button><div id=socialResults aria-live=polite></div></section>'+
  '<details class=serviceHelp><summary>Set up a provider</summary><p>Google · In <a target="_blank" rel="noreferrer" href="https://console.cloud.google.com/apis/dashboard?project=ds-assistant-e0cda">Google Cloud</a>, enable Gmail, Calendar, People and Drive APIs as needed. Add https://assistant.deepusiva.com as a JavaScript origin on the web OAuth client. If the app is in testing, add each email as a test user.</p><p>In Cloudflare Pages → ds-assistant-web → Settings → Variables and Secrets, add production secrets, then redeploy. Keep tokens out of chat.</p><p>Notion · Create an internal read integration, share selected pages with it and set NOTION_TOKEN.</p><p>Facebook and Instagram · Set META_APP_SECRET for business login. Select one Page linked to a professional Instagram account. Ad reports require ads_read.</p><p>WhatsApp Business Platform · Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID for the registered phone. Only the business profile is retrieved.</p></details><input type=search class=serviceSearch placeholder="Find a connection" aria-label="Find a connection" oninput="filterServices(this.value)"><section id=serviceGrid>'+Object.entries(services).map(([name,[type,info]])=>{
   const g=grants.get(name)
@@ -250,7 +302,7 @@ function chatTool(label,path,action){
 function simpleChat(){
  const last=turns.at(-1)
  const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include chat and records · Preview first</label>'
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.lightRequest?lightPanel(t.lightRequest):'')+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome=`<div class=intro><h2>What can I help with?</h2>
  <div class=startGrid>
  <button onclick="go('Today')"><b>My day</b><small>Tasks and routines</small></button>
