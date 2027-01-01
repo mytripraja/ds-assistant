@@ -57,10 +57,6 @@ body:has(nav:empty) main{grid-template-columns:1fr}.welcome>div{padding:27px}.we
 .speechTools select{width:auto;max-width:100%}
 #clipBar{display:flex;flex-wrap:wrap;width:100%;align-items:center;gap:10px;color:#504590}
 #clipBar audio{max-width:100%}
-#talkStatus{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;font-size:14px;font-weight:600;margin:6px 0}
-#talkStatus button:not([hidden]){min-height:38px;padding:5px 10px;font-size:13px}
-#talkStatus button[hidden],#talkStatus small:empty{display:none}
-#talkStatus small{flex-basis:100%;font-weight:400}
 #voiceReview:empty{display:none}
 #voiceReview{font-weight:600;color:#4137a0}
 #micStatus button{background:white!important;color:#183f36!important;font-weight:700}#voiceReview,#phraseList{overflow-wrap:anywhere}
@@ -74,8 +70,8 @@ section.conversation{background:radial-gradient(ellipse at 50% 15%,#1c4160,trans
 .soundWave i{width:4px;border-radius:5px;background:#80ebd0;transform:scaleY(var(--level,1));transition:transform .12s}
 .soundWave i:nth-child(n+20){background:#a3b9ff}
 .voiceStage>b{font-size:1.85rem;letter-spacing:-.04em}
-.voiceStage p,#talkStatus{color:#dbe7ff;margin:6px auto 14px}
-#talkStatus{font-size:.85rem;margin:12px auto 0;max-width:65ch}
+.voiceStage p,.conversation #talkStatus{color:#dbe7ff;margin:6px auto 14px}
+.conversation #talkStatus{font-size:.85rem;margin:12px auto 0;max-width:65ch}
 #talkActions button{background:#88ebd2;border:0;padding:13px 23px;border-radius:40px;font-weight:700;color:#102340}
 #talkLog,#talkReview{text-align:left}
 #talkReview a{color:#88ebd2}
@@ -423,6 +419,36 @@ main button.dsFloat,.dsLauncher summary{background:#104c49;color:#fff;border:1px
 main .composeBar button.dsTalk{display:inline-flex;align-items:center;gap:8px;padding:5px 11px 5px 6px;border-radius:30px;font-weight:650}
 .dsTalk[aria-pressed=true] .dsOrb{animation-duration:1.5s}
 .chatDesk:has([data-phase=record]) .dsOrb{box-shadow:0 0 0 5px #4edbc35c}
+/* Show a single set of controls during a call. The normal composer stays
+   mounted for the shared transcription and chat pipeline. */
+main .chatDesk:has(#talkPanel) :is(.includeReply,.chatOptions,.composeBar,#chatInput,#clipBar){display:none}
+main:has(#talkPanel) .topline :is(small,[data-mode]),main:has(#talkPanel) .intro:not(.talkIntro),main:not(:has(#talkPanel)) .intro.talkIntro{display:none}
+main:has(#talkPanel) .topline:before{content:"DS Talk";font-weight:700;white-space:nowrap;margin-right:auto}
+main:has(#talkPanel) .topline .state{margin-left:0}
+main:has(#talkPanel) .topline .themeKey{margin-left:auto}
+main .chatDesk .talkIntro p{margin:0;color:var(--quiet)}
+main .chatDesk .talkPrompts{display:grid;justify-items:center;gap:8px}
+main .talkPrompts button{border-radius:24px;font-size:15px;margin:0;padding:10px 16px}
+@media(min-width:851px){main .chatDesk:has(#talkPanel){padding-bottom:14px}}
+#talkPanel{padding:4px 6px;color:var(--ink)}
+#talkPanel #talkStatus{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:4px 4px 12px}
+#talkStatus>div{min-width:115px;flex:1;line-height:1.35}
+#talkStatus strong{font-size:17px;display:block;letter-spacing:-.02em}
+#talkStatus span,#talkStatus small{display:block;font-size:13px;color:var(--quiet);overflow-wrap:anywhere}
+#talkStatus time{font-size:15px;font-variant-numeric:tabular-nums;font-weight:600}
+#talkStatus small{flex-basis:100%}
+#talkStatus button[hidden],#talkStatus small:empty{display:none}
+#talkStatus .dsOrb{margin-inline:5px;transition:box-shadow .14s}
+#talkPanel[data-mode=record] .dsOrb{box-shadow:0 0 0 calc(3px + 6px * var(--volume,0)) #4edbc348}
+#talkPanel[data-mode=paused] .dsOrb{filter:grayscale(1);animation:none}
+#talkPanel[data-mode=speaking] .dsOrb{animation-duration:1.4s}
+#talkPanel .talkActions{display:grid;grid-template-columns:1fr 1fr 1.5fr .8fr;gap:6px}
+main #talkPanel button{margin:0;padding:7px 4px;min-width:0;min-height:44px;line-height:1.2;font-size:14px;border-radius:13px}
+main #talkStatus button{padding-inline:9px}
+main #talkPanel button[data-end]{background:#ba334414;color:inherit;border-color:#d2506866}
+main #talkPanel button[data-turn]:enabled,main #talkPanel[data-mode=paused] button[data-pause]{background:#96f2df;color:#10382f;border-color:#32756b55}
+main #talkPanel button:disabled{opacity:.55;cursor:default;transform:none;box-shadow:none}
+@media(max-width:420px){#talkPanel{padding:4px}#talkPanel .talkActions{gap:4px}main #talkPanel button{font-size:13px}}
 main .threadPicker{flex-wrap:nowrap;gap:6px}
 .chatLibrary details{background:none;border:none;padding:0;margin:0}
 .chatLibrary details[open]{display:flex;flex-wrap:wrap}

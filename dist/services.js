@@ -390,6 +390,11 @@ function askSaved(topic){
   $('#voiceReview').textContent='Send or clear your draft before checking saved records.'
   return
  }
+ if(typeof voiceMode!=='undefined'&&voiceMode.session&&conversationLive()&&!voiceMode.session.paused){
+  listener?.abort()
+  stopSpeaking()
+  Object.assign(voiceMode.session,{pending:true,retried:false,notice:'',next:0})
+ }
  input.value=savedQuestions[topic]
  askBrain()
 }
@@ -418,10 +423,16 @@ function insightTools(topic,choices){
 }
 function simpleChat(){
  const last=turns.at(-1)
- const talkStatus=typeof voiceMode!=='undefined'&&voiceMode.session?'<div id="talkStatus"><span>Starting Talk…</span><button type="button" hidden onclick="extendTalk()">Extend · 4 min</button><small></small></div>':''
+ const talkStatus=typeof voiceMode!=='undefined'&&voiceMode.session?conversationPanel():''
  const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include chat and records · Preview first</label>'
  const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.insight&&t===last?insightTools(t.insight,t.followChoices):'')+timerCard(t,i)+(t.lightRequest?lightPanel(t.lightRequest):'')+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
- const welcome=`<div class=intro><h2>What can I help with?</h2>
+ const welcome=(talkStatus?`<div class="intro talkIntro"><h2>What’s on your mind?</h2>
+ <p>Speak after the chime or tap a question.</p>
+ <div class=talkPrompts>
+ <button onclick="askSaved('day')">What’s on my schedule today?</button>
+ <button onclick="askSaved('follow')">Who needs a follow-up?</button>
+ <button onclick="askSaved('domains')">Which domains are expiring soon?</button>
+ </div></div>`:'')+`<div class=intro><h2>What can I help with?</h2>
  <div class=startGrid>
  <button onclick="go('Today')"><b>My day</b><small>Tasks and routines</small></button>
  <button onclick="reviewChatTask()"><b>Add a task</b><small>Set a date and time</small></button>
@@ -573,6 +584,8 @@ async function metaLogin(connect,info=document.getElementById('metaInfo'),trigge
 
 // Only explicit draft commands can leave voice Q&A. Writes require a click.
 async function startHandsFree(repeat=false){
+ const session=repeat&&typeof voiceMode!=='undefined'&&voiceMode.session
+ if(session&&(!conversationLive()||session.paused||listener))return
  if(!repeat&&typeof voiceMode!=='undefined'){
   stopSpeaking()
   if(listener?.tapNow)return listener.tapNow()
@@ -584,22 +597,29 @@ async function startHandsFree(repeat=false){
  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>window.MediaRecorder?.isTypeSupported(m))
  if(!mime||!window.AudioContext||!navigator.mediaDevices?.getUserMedia){if(repeat)disableMode();bar.textContent='Try Chrome or Edge with microphone access.';return}
  if(!repeat)stopAudio()
- let wakeModel,delayed,ctx,stream,node,rec,decoder,source,timer,tick,phase='loading',noise=.003,utterance
+ let wakeModel,delayed,ctx,stream,node,rec,decoder,source,timer,tick,watch,phase='loading',noise=.003,utterance
  const cancel=new AbortController()
  const active=()=>listener===mic&&!locked&&!document.hidden&&page==='Chat'&&bar.isConnected
  const mic=listener={clip:true,get idleWake(){return repeat&&phase==='ready'&&!voiceMode.playing&&!voiceMode.ticket},abort(){
   if(listener!==mic)return
-  listener=null;phase='off';cancel.abort();clearTimeout(timer);clearInterval(tick)
+  listener=null;phase='off';cancel.abort();clearTimeout(timer);clearInterval(tick);clearInterval(watch)
   if(rec?.state==='recording')rec.stop()
   stream?.getTracks().forEach(t=>t.stop())
   delayed?.stream.getTracks().forEach(t=>t.stop());node?.disconnect();source?.disconnect();decoder?.remove();ctx?.close()
   if(!repeat)window.speechSynthesis?.cancel()
-  field.disabled=false;bar.textContent='Hey DS stopped.'
+  field.disabled=false;delete bar.dataset.phase;bar.textContent='Hey DS stopped.'
  }}
  function end(message,retry=false){
   if(listener!==mic)return
   mic.abort();delete bar.dataset.phase;bar.textContent=message
   if(retry&&repeat&&typeof retryListening==='function')retryListening(message)
+ }
+ function lostInput(message,retry=true){
+  if(!active())return
+  const recording=phase==='record'
+  end(message)
+  if(session&&session===voiceMode.session)microphoneFault(message,retry,recording)
+  else if(repeat)disableMode()
  }
  const status=document.createElement('span'),meter=document.createElement('meter')
  meter.max=1;meter.setAttribute('aria-label','Microphone level')
@@ -707,7 +727,13 @@ async function startHandsFree(repeat=false){
    utterance.onend=()=>end('Microphone off. Tap Hey DS for another question.')
    utterance.onerror=()=>end('Playback unavailable. ')
    speechSynthesis.speak(utterance)
-  }catch(e){if(active()){if((e.fallback||e instanceof TypeError)&&typeof nativeRepeat==='function'){end('Browser fallback');return nativeRepeat()}if(/No clear speech|No audio detected/.test(e.message))end('Please repeat.',true);else end(e.message)}}
+  }catch(e){
+   if(!active())return
+   if((e.fallback||e instanceof TypeError)&&typeof nativeRepeat==='function'){end('Browser fallback');return nativeRepeat()}
+   if(/No clear speech|No audio detected/.test(e.message))return end('Please repeat.',true)
+   end(e.message)
+   if(session)pauseConversation(e.message)
+  }
  }
  function wake(automatic=false){
   if(!active()||phase!=='ready')return
@@ -725,7 +751,7 @@ async function startHandsFree(repeat=false){
     let heard=0,last=start,peak=0
     rec=new MediaRecorder(buffered?delayed.stream:stream,{mimeType:mime})
     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
-    rec.onerror=()=>end('Microphone recording failed.')
+    rec.onerror=()=>lostInput('Microphone recording failed.')
     rec.onstop=()=>{
      clearTimeout(timer)
      clearInterval(tick)
@@ -751,7 +777,7 @@ async function startHandsFree(repeat=false){
       if(rec.state==='recording')rec.stop()
      }
     }
-    tap.disabled=false;tap.textContent='Answer now';tap.onclick=finish
+    tap.disabled=false;tap.textContent='Answer now';tap.onclick=finish;mic.finishNow=finish
     rec.start()
     tick=setInterval(()=>{
      const now=performance.now()
@@ -766,13 +792,18 @@ async function startHandsFree(repeat=false){
      if((buffered||heard>=3)&&now-last>=1300)finish(true)
      else if(now-start>=30000||(!buffered&&heard<3&&now-start>=(repeat&&voiceMode.session?12000:4500)))finish()
     },50)
-   }catch{end('Could not record. Try Record voice.')}
+   }catch{lostInput('Could not record.')}
 
  }
  try{
   set('loading','Loading local wake model… About 40 MB on first use.')
+  if(session)timer=setTimeout(()=>lostInput('Audio could not start.',false),8000)
   ctx=new AudioContext({sampleRate:16000});await ctx.resume()
   if(!active())return
+  if(session){
+   clearTimeout(timer)
+   timer=setTimeout(()=>lostInput('Wake model unavailable.',false),125000)
+  }
   if(!window.Vosk)await new Promise((resolve,reject)=>{
    const script=document.createElement('script');script.src='/vosk.js';script.onload=resolve
    script.onerror=()=>reject(Error('Wake detection unavailable. Try Record voice.'));document.head.append(script)
@@ -785,17 +816,32 @@ async function startHandsFree(repeat=false){
    bar.dataset.detector=probability===null?'volume':'silero'
   }).catch(()=>null)
   const model=await englishModel()
+  if(!active())return
+  if(session){
+   clearTimeout(timer)
+   timer=setTimeout(()=>lostInput('Microphone did not start.',false),16000)
+  }
   if(ctx.state==='suspended')await ctx.resume()
   if(!active())return
   detector.then(feed=>{mic.feed=feed})
   set('loading','Allow microphone access…')
   stream=await navigator.mediaDevices.getUserMedia({audio:{...preferredMic(),channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
   if(!active()){stream.getTracks().forEach(t=>t.stop());return}
-  stream.getAudioTracks()[0].onended=()=>end('Microphone disconnected.',true)
+  clearTimeout(timer)
+  const track=stream.getAudioTracks()[0]
+  track.onended=()=>lostInput('Microphone disconnected.')
   wakeModel=model
   node=ctx.createScriptProcessor(2048,1,1)
+  // A suspended audio graph may stop emitting frames without ending its
+  // track. Measure delivery, not loudness, so a quiet room stays healthy.
+  let lastFrame=performance.now()
+  if(session)watch=setInterval(()=>{
+   if(!active()||!['ready','record'].includes(phase))return
+   if(performance.now()-lastFrame>=4000)lostInput('Microphone input stalled.')
+  },500)
   node.onaudioprocess=e=>{
    if(!active())return
+   if(!track.muted)lastFrame=performance.now()
    const data=e.inputBuffer.getChannelData(0)
    let sum=0
    for(const x of data)sum+=x*x
@@ -815,8 +861,7 @@ async function startHandsFree(repeat=false){
   arm()
  }catch(e){
   if(!active())return
-  end(e.name==='NotAllowedError'?'Allow microphone access in site settings.':e.message)
-  if(repeat)disableMode()
+  lostInput(e.name==='NotAllowedError'?'Allow microphone access in site settings.':e.message,false)
  }
 }
 

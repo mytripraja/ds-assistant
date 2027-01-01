@@ -100,7 +100,7 @@ function cardInfo(t){
 }
 function readCard(t){
  const info=cardInfo(t)
- if(!info||(!autoRead&&!voiceMode.session)||page!=='Chat'||locked)return
+ if(!info||voiceMode.session?.paused||(!autoRead&&!voiceMode.session)||page!=='Chat'||locked)return
  const snapshot=JSON.stringify(t.business||t.action),thread=threadId
  sayDS(info[0]+(info[1]?' Should I confirm or edit?':''),()=>{
   if((!info[1]&&!info[2])||!voiceMode.on||t!==turns.at(-1)||thread!==threadId)return
@@ -141,10 +141,15 @@ function toggleMode(){
 }
 function disableMode(){
  voiceMode.session=null;voiceMode.on=false;stopSpeaking();listener?.abort();updateModeButton()
- document.querySelector('#talkStatus')?.remove()
+ const panel=document.querySelector('#talkPanel')
+ if(panel){
+  panel.remove()
+  const clip=$('#clipBar')
+  if(clip){delete clip.dataset.phase;clip.textContent='Talk ended. Microphone off.'}
+ }
 }
 function resumeConversation(session=voiceMode.session){
- if(!conversationLive()||voiceMode.session!==session||chatBusy)return
+ if(!conversationLive()||voiceMode.session!==session||session.paused||chatBusy)return
  const t=turns.at(-1)
  if(t?.action?.state==='draft'||t?.action?.state==='pending'||t?.business?.state==='Draft'||t?.business?.state==='Pending')return
  session.pending=false
@@ -160,23 +165,74 @@ function voiceCardSettled(turn){
  resumeConversation()
 }
 function retryListening(message){
- if(!conversationLive())return
+ if(!conversationLive()||voiceMode.session.paused)return
  const s=voiceMode.session
  s.notice=message
  // One bounded retry. After that only the local wake word or a tap starts a clip.
  if(!s.retried){s.retried=true;resumeConversation(s)}
 }
+// Pausing keeps the original deadline and turn context, never a recording
+// or an authorization window. Only a tap can turn the mic back on.
+function pauseConversation(notice=''){
+ if(!conversationLive())return
+ const s=voiceMode.session
+ Object.assign(s,{paused:true,next:0,notice})
+ stopSpeaking()
+ listener?.abort()
+ const bar=$('#clipBar')
+ delete bar.dataset.phase
+ bar.replaceChildren()
+ updateTalkStatus()
+}
+function toggleConversationPause(){
+ if(!conversationLive())return
+ const s=voiceMode.session
+ if(!s.paused)return pauseConversation()
+ if(chatBusy||listener||$('#chatInput')?.value.trim())return
+ Object.assign(s,{paused:false,notice:'',retried:false,micRetried:false})
+ resumeConversation(s)
+ startHandsFree(true)
+ updateTalkStatus()
+}
+function microphoneFault(message,canRetry,recording){
+ if(!conversationLive()||voiceMode.session.paused)return
+ const s=voiceMode.session
+ voiceMode.ticket=null
+ if(!canRetry||s.micRetried)return pauseConversation(message+' Check your microphone and tap Resume.')
+ s.micRetried=true
+ // A failure in wake-word standby must never start an uploadable clip.
+ s.notice=recording?'Microphone interrupted. Please repeat after the chime.':'Microphone interrupted. Say “Hey DS” when ready.'
+ if(recording)resumeConversation(s)
+}
+function canRepeatAnswer(){
+ const s=voiceMode.session
+ return !!(s?.reply&&s.reply===turns.at(-1)&&!s.reply.action&&!s.reply.business&&!voiceMode.ticket)
+}
+function repeatAnswer(){
+ if(!conversationLive()||voiceMode.session.paused||chatBusy||!canRepeatAnswer())return
+ const s=voiceMode.session
+ listener?.abort()
+ s.pending=false;s.next=0;s.notice=''
+ const next=()=>resumeConversation(s)
+ sayDS(spokenSummary(s.reply.content),next,()=>{
+  s.notice='Playback unavailable. Your answer is in Chat.'
+  next()
+ })
+ updateTalkStatus()
+}
 function nativeRepeat(draft=false){
  const R=window.SpeechRecognition||window.webkitSpeechRecognition,bar=$('#clipBar')
  function unavailable(message){
+  delete bar.dataset.phase
   bar.textContent=message
-  if(!draft&&conversationLive())voiceMode.session.notice=message
+  if(!draft&&conversationLive())pauseConversation(message)
  }
  if(!R)return unavailable('Browser fallback unavailable. Type your question.')
  const rec=new R()
  rec.lang='en-IN';rec.continuous=false;rec.interimResults=false
- const mic=listener={clip:true,abort(){if(listener===mic)listener=null;clearTimeout(timer);rec.abort()}}
+ const mic=listener={clip:true,abort(){if(listener===mic)listener=null;clearTimeout(timer);delete bar.dataset.phase;rec.abort()}}
  const timer=setTimeout(()=>{if(listener===mic){mic.abort();unavailable('Browser fallback timed out.')}},12000)
+ bar.dataset.phase='fallback'
  bar.textContent='Browser fallback · Please repeat once. Your browser may use an online service.'
  rec.onresult=e=>{
   if(listener!==mic||!e.results[0]?.isFinal||locked||document.hidden||!bar.isConnected)return
@@ -195,12 +251,20 @@ function voiceReply(){
  const t=turns.at(-1)
  if(t?.role!=='assistant'||t===voiceMode.last||chatBusy)return
  voiceMode.last=t
- if(t.business||t.action)readCard(t)
- else if(conversationLive()){
-  const session=voiceMode.session
-  const continuing=session.pending===true;session.pending=false
+ const session=voiceMode.session
+ if(session){
+  if(!conversationLive())return
+  session.reply=t.action||t.business?null:t
   if(session.question&&t.source===session.ai)session.pair=JSON.stringify([session.question.slice(0,160),t.content.slice(0,240)])
   session.question=null
+  if(session.paused){
+   session.notice='Your reply is in Chat.'
+   return
+  }
+ }
+ if(t.business||t.action)readCard(t)
+ else if(session){
+  const continuing=session.pending===true;session.pending=false
   const resume=()=>{
    if(continuing&&turns.at(-1)===t)resumeConversation(session)
   }
@@ -228,9 +292,10 @@ if(cloudMode){
    return
   }
   if(!voiceMode.on)return
-  nextVoiceTurn()
-  updateTalkStatus()
   if(locked||document.hidden||page!=='Chat'||!googleOK){disableMode();return}
+  updateTalkStatus()
+  if(voiceMode.session?.paused)return
+  nextVoiceTurn()
   if(!listener&&!chatBusy&&googleOK&&!$('#chatInput')?.value&&$('#clipBar'))startHandsFree(true)
  },300)
 }
@@ -241,10 +306,10 @@ async function startContinuous(){
  if(!googleOK||!cloudAI){$('#clipBar').textContent='Sign in and choose Gemini or Groq first.';return}
  if($('#chatInput').value.trim()){ $('#clipBar').textContent='Finish your draft first.';return }
  const thread=threadId,ai=provider
- if(!await DSRuntime.review('Start a four-minute voice conversation? Speak after each chime. Clips go to Groq. '+ai+' gets your spoken questions and the previous spoken exchange. Replies play aloud. Nearby voices can respond to confirmation cards. After 12 seconds of silence DS retries once, then waits for “Hey DS” or Speak now. Tap Extend to allow another four minutes. Say “end conversation” to stop.'))return
+ if(!await DSRuntime.review('Start a four-minute voice conversation? Clips go to Groq. '+ai+' gets your questions and the previous spoken exchange. Replies play aloud. Nearby voices can respond to confirmation cards. Speak after the chime. After 12 seconds of silence DS retries once, then waits for “Hey DS” or Speak now. Say “repeat that”, “pause listening” or “end conversation”. Tap Resume after a pause or Extend for another four minutes.'))return
  if(thread!==threadId||ai!==provider||locked||document.hidden||chatBusy||listener||page!=='Chat'||!googleOK||!cloudAI||$('#chatInput').value.trim())return
  voiceMode.session={thread,ai,until:Date.now()+240000,next:Date.now(),pair:''}
- voiceMode.on=true
+ voiceMode.on=true;voiceMode.source=''
  voiceMode.last=turns.at(-1)
  render()
  startHandsFree(true)
@@ -258,18 +323,58 @@ function extendTalk(){
  voiceMode.session.until=Date.now()+240000
  updateTalkStatus()
 }
+function conversationPanel(){
+ return `<section id="talkPanel" aria-label="Voice conversation">
+ <div id="talkStatus">
+  <i class="dsOrb" aria-hidden="true"></i>
+  <div><strong role="status">Starting Talk…</strong><span></span></div>
+  <time aria-label="Time remaining"></time>
+  <button type="button" hidden onclick="extendTalk()">Extend · 4 min</button>
+  <small role="status"></small>
+ </div>
+ <div class="talkActions">
+  <button type="button" data-pause onclick="toggleConversationPause()">Pause</button>
+  <button type="button" data-repeat disabled onclick="repeatAnswer()">Repeat</button>
+  <button type="button" data-turn disabled onclick="controlVoiceTurn()">Speak now</button>
+  <button type="button" data-end onclick="toggleMode()">End</button>
+ </div></section>`
+}
+function controlVoiceTurn(){
+ if(!conversationLive()||voiceMode.session.paused||chatBusy)return
+ if(voiceMode.playing)return skipSpeech()
+ if($('#clipBar')?.dataset.phase==='record')listener?.finishNow?.()
+ else listener?.tapNow?.()
+}
 function updateTalkStatus(){
- const s=voiceMode.session,bar=$('#talkStatus')
+ const s=voiceMode.session,bar=$('#talkPanel')
  if(!bar||!s)return
  const left=Math.max(0,Math.ceil((s.until-Date.now())/1000))
  const timer=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
- const phase=$('#clipBar')?.dataset.phase
- const state=chatBusy?'Thinking…':voiceMode.playing?'Speaking…':voiceMode.ticket?'Waiting for your answer':
-  phase==='record'?'Listening…':phase==='thinking'?'Transcribing…':phase==='finish'?'Finishing…':
-  phase==='ready'?(s.next?'Next turn…':'Say Hey DS or tap Speak now'):'Getting ready…'
- bar.querySelector('span').textContent=timer+' · '+state
- bar.querySelector('small').textContent=s.notice||''
- bar.querySelector('button').hidden=left>60
+ const clip=$('#clipBar'),phase=clip?.dataset.phase
+ const speaking=voiceMode.playing,paused=s.paused,recording=phase==='record'
+ const state=paused?'Paused · microphone off':chatBusy?'Thinking…':speaking?'Speaking…':
+  voiceMode.ticket?(voiceMode.ticket.timeOnly?'Say a time with AM or PM':'Say Confirm, Edit or Cancel'):
+  recording?'Listening…':phase==='thinking'?'Transcribing…':phase==='finish'?'Finishing…':
+  phase==='ready'?(s.next?'Next turn…':'Listening for Hey DS…'):phase==='fallback'?'Please repeat once':'Getting ready…'
+ const hint=paused?(chatBusy?'Finishing your reply in Chat':'Tap Resume to keep talking'):phase==='fallback'?'Browser fallback · May use online recognition':
+  phase==='loading'&&!speaking?clip.querySelector('span')?.textContent:
+  [s.ai,voiceMode.source!==s.ai?voiceMode.source:'',recording?'Stop talking to send':''].filter(Boolean).join(' · ')
+ const label=(selector,text)=>{
+  const node=bar.querySelector(selector)
+  if(node.textContent!==text)node.textContent=text
+ }
+ label('strong',state)
+ label('span',hint||'')
+ label('time',timer)
+ label('small',s.notice||'')
+ label('[data-pause]',paused?'Resume':'Pause')
+ label('[data-turn]',speaking?'Stop speaking':recording?'Answer now':'Speak now')
+ bar.querySelector('#talkStatus button').hidden=left>60
+ bar.querySelector('[data-pause]').disabled=!!paused&&chatBusy
+ bar.querySelector('[data-repeat]').disabled=paused||chatBusy||!canRepeatAnswer()||['thinking','finish','fallback'].includes(phase)
+ bar.querySelector('[data-turn]').disabled=paused||chatBusy||!speaking&&(!listener?.tapNow||!(recording||phase==='ready'))
+ bar.dataset.mode=paused?'paused':speaking?'speaking':phase||'waiting'
+ bar.style.setProperty('--volume',String(Math.min(1,(listener?.rms||0)*12)))
 }
 function voiceQuestion(question,selected){
  if(!conversationLive()||selected!==provider)return question
@@ -280,7 +385,7 @@ function voiceQuestion(question,selected){
 }
 function nextVoiceTurn(){
  const s=voiceMode.session
- if(!conversationLive()||!s.next||Date.now()<s.next||voiceMode.playing||voiceMode.ticket||chatBusy||!listener?.tapNow||$('#clipBar')?.dataset.phase!=='ready'||$('#chatInput')?.value||document.querySelector('dialog[open],#ds-review'))return
+ if(!conversationLive()||s.paused||!s.next||Date.now()<s.next||voiceMode.playing||voiceMode.ticket||chatBusy||!listener?.tapNow||$('#clipBar')?.dataset.phase!=='ready'||$('#chatInput')?.value||document.querySelector('dialog[open],#ds-review'))return
  s.next=0
  listener.tapNow()
 }
@@ -288,7 +393,20 @@ function nextVoiceTurn(){
 function submitSpoken(text){
  if(voiceMode.session){
   if(!conversationLive())return disableMode()
-  Object.assign(voiceMode.session,{pending:true,retried:false,notice:'',next:0})
+  const s=voiceMode.session
+  if(s.paused)return
+  Object.assign(s,{pending:true,retried:false,micRetried:false,notice:'',next:0})
+  const command=text.trim().toLowerCase().replace(/[.!?,]+$/,'').replace(/^please /,'')
+  if(/^(pause listening|pause talk|pause conversation|pause the conversation)$/.test(command)){
+   $('#chatInput').value=''
+   return pauseConversation()
+  }
+  if(/^(?:repeat (?:that|your (?:last )?(?:reply|answer))|say that again)$/.test(command)){
+   $('#chatInput').value=''
+   if(canRepeatAnswer())return repeatAnswer()
+   s.notice='No spoken answer to repeat. Check the latest message in Chat.'
+   return resumeConversation(s)
+  }
  }
  if(voiceMode.session&&/^(?:stop|end conversation|stop listening|stop conversation)[.!?]*$/i.test(text.trim())){
   disableMode();render();$('#clipBar').textContent='Conversation ended.';return

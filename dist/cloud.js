@@ -293,6 +293,7 @@ function cloudSwitch(){
 function switchAI(use){const draft=$('#chatInput')?.value;cloudAI=use;render();if(draft)$('#chatInput').value=draft}
 async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false){
  const question=message,activeThread=threadId,include=!voiceOnly&&!!$('#includeReply')?.checked
+ const talkSession=voiceOnly&&typeof voiceMode!=='undefined'&&voiceMode.session
  if(voiceOnly&&typeof voiceQuestion==='function')message=voiceQuestion(question,selected)
  const context=include?currentRecords(question):[]
  const readOnly=!DSRuntime.allowProposals(question)
@@ -362,7 +363,11 @@ async function sendCloud(message,selected=provider,spoken=false,voiceOnly=false)
   if(!locked){turns.push({role:'assistant',content:a.answer?.trim()||'Empty reply. Try again or select another provider.',source:selected});if(typeof voiceReply!=='function'&&page==='Chat'&&!document.hidden&&(spoken||autoRead)&&a.answer?.length<=320)readLast()}
  }catch(e){
   if(!locked)turns.push({role:'assistant',content:edgeHost?(e.endpoint||e.status?e.message:'Connection interrupted. Check your internet connection.'):'In-app cloud AI is unavailable. Use Open ChatGPT below and paste the question there, or switch to On device.'})
- }finally{chatBusy=false;updateChat()}
+ }finally{
+  // A reply arriving after End belongs in Chat but must not restart speech.
+  if(talkSession&&talkSession!==voiceMode.session&&activeThread===threadId)voiceMode.last=turns.at(-1)
+  chatBusy=false;updateChat()
+ }
 }
 if(hosted){
  globalThis.document?.addEventListener?.('input',e=>{if(!locked&&e.target.matches?.('input,textarea,select'))e.target.dataset.dirty='yes'})
@@ -531,6 +536,7 @@ async function chatMessageTool(i,b,copy){
  }
  if(chatBusy||field.value.trim()&&!await DSRuntime.review('Replace this unsent draft?'))return
  if(!field.isConnected||locked||turns[i]!==message)return
+ if(typeof voiceMode!=='undefined'&&voiceMode.session)disableMode()
  field.value=message.content
  delete field.dataset.spoken
  field.focus()
