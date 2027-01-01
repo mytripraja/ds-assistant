@@ -234,7 +234,7 @@ function rentReport(rows){
 function rentBridge(){
  const x=group('RentExport')[0]
  const rows=x?JSON.parse(x.body):[]
- return rmApiCard()+(location.hash==='#rent-link'&&window.opener?liveRentCard():'')+'<section class=card><h2>Saved CSV report</h2><p>Export rent payments from Data Backup or Google Sheets Export. Import a fresh CSV to replace the last report. Manual rent reminders stay separate.</p><input type=file accept=".csv,text/csv" onchange="loadRent(this)">'+(x?'<h3>Imported '+esc(x.date)+'</h3>'+esc(rentReport(rows))+'<details><summary>Payment history</summary>'+rows.map(r=>'<p>'+esc([r.period,r.house,r.status,money(r.amount)].join(' · '))+'</p>').join('')+'</details>'+act('Remove report','removeEntry',x):'')+'</section>'
+ return rmApiCard()+(window.opener&&typeof location!=='undefined'&&location.hash==='#rent-link'?liveRentCard():'')+'<section class=card><h2>Saved CSV report</h2><p>Export rent payments from Data Backup or Google Sheets Export. Import a fresh CSV to replace the last report. Manual rent reminders stay separate.</p><input type=file accept=".csv,text/csv" onchange="loadRent(this)">'+(x?'<h3>Imported '+esc(x.date)+'</h3>'+esc(rentReport(rows))+'<details><summary>Payment history</summary>'+rows.map(r=>'<p>'+esc([r.period,r.house,r.status,money(r.amount)].join(' · '))+'</p>').join('')+'</details>'+act('Remove report','removeEntry',x):'')+'</section>'
 }
 async function loadRent(input){
  const f=input.files[0]
