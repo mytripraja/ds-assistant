@@ -6,12 +6,17 @@ import {vapid,validEndpoint,ping} from './push.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {transcribe,ChatError,verifyOwner,ownerAddress,ask,webKey} from './auth.mjs'
 import site from './worker.mjs'
+import {rentalManager} from './rental.mjs'
 export class Vault extends DurableObject{
  constructor(ctx,env){
   super(ctx,env)
   this.sql=ctx.storage.sql
   this.sql.exec('CREATE TABLE IF NOT EXISTS chunks (i INTEGER PRIMARY KEY, tag TEXT, content TEXT)')
  }
+ // Encrypted server-only credential, separate from user vault data.
+ async readRentalKey(){return await this.ctx.storage.get('rm-api-credential-v1')||null}
+ async saveRentalKey(encrypted){await this.ctx.storage.put('rm-api-credential-v1',encrypted)}
+ async clearRentalKey(){await this.ctx.storage.delete('rm-api-credential-v1')}
  claim(id){
   this.sql.exec('CREATE TABLE IF NOT EXISTS claims (id TEXT PRIMARY KEY)')
   return this.sql.exec('INSERT OR IGNORE INTO claims VALUES (?) RETURNING id',id).toArray().length===1
@@ -110,6 +115,7 @@ export default {
  const {uid,code}=await verifyOwner(req.headers.get('Authorization')?.match(/^Bearer (.+)$/)?.[1],env.OWNER_EMAIL)
  if(!uid)return reply(code==='verification_unavailable'?503:401,{code,error:'Sign in with the owner Google account in Devices.'})
  if(u.pathname==='/api/leads'||u.pathname==='/api/claim')return business(req,env,u.pathname.slice(5))
+ if(u.pathname==='/api/rental-manager')return rentalManager(req,env,uid)
  if(u.pathname==='/api/status')return reply(200,{sync:true,ai:!!(env.GEMINI_API_KEY||env.GROQ_API_KEY)})
  if(u.pathname==='/api/speech'&&req.method==='POST'){
   try{return reply(200,{text:await transcribe(req,env)})}
