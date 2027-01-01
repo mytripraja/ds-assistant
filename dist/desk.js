@@ -564,7 +564,9 @@ async function rmApiConnect(){
  return rmApiAction({action:'connect',token},rmApiApplyConnection)
 }
 async function rmApiDisconnect(){
+ const s=rmApiState
  if(!await DSRuntime.review('Remove this saved connection? Revoke the key in Rental Manager if it must stop working everywhere.'))return
+ if(s!==rmApiState||locked||page!=='Rent')return
  return rmApiAction({action:'disconnect'},rmApiApplyConnection)
 }
 function rmApiReport(){
@@ -579,6 +581,7 @@ async function rmApiSubmit(){
  const signature=JSON.stringify(input)
  if(!s.request||s.request.signature!==signature)s.request={signature,id:crypto.randomUUID()}
  if(!await DSRuntime.review('Submit '+money(amount)+' cash rent for '+(h.door||h.houseId)+' in '+s.month+'? It will wait for approval.'))return
+ if(s!==rmApiState||locked||page!=='Rent'||s.request?.signature!==signature)return
  return rmApiAction({...input,requestId:s.request.id},(r,state)=>{state.request=null;state.report=null;state.message='Rent entry '+r.reference+' · '+r.status+'. Reload monthly rent.'})
 }
 async function rmApiDecision(action){
@@ -587,5 +590,6 @@ async function rmApiDecision(action){
  const reason=$('#rmApiReason')?.value.trim()||'',neighborCollectedBy=$('#rmApiCollector')?.value.trim()||''
  if(action==='rent.reject'&&!reason){s.message='Enter a rejection reason.';rmApiPaint();return}
  if(!await DSRuntime.review((action==='rent.approve'?'Approve':'Reject')+' '+money(p.amount)+' for '+p.month+' ('+(p.reference||p.paymentId)+')? This updates Rental Manager'+(action==='rent.approve'?' and creates accounting entries.':'.')))return
+ if(s!==rmApiState||locked||page!=='Rent'||!s.report?.payments.some(x=>x.paymentId===p.paymentId&&x.status==='waiting_approval'))return
  return rmApiAction({action,propertyId:s.propertyId,paymentId:p.paymentId,reason,neighborCollectedBy},(r,state)=>{state.report=null;state.message='Payment '+r.status+'. Reload monthly rent.'})
 }
