@@ -234,7 +234,7 @@ function rentReport(rows){
 function rentBridge(){
  const x=group('RentExport')[0]
  const rows=x?JSON.parse(x.body):[]
- return liveRentCard()+'<section class=card><h2>Saved CSV report</h2><p>Export rent payments from Data Backup or Google Sheets Export. Import a fresh CSV to replace the last report. Manual rent reminders stay separate.</p><input type=file accept=".csv,text/csv" onchange="loadRent(this)">'+(x?'<h3>Imported '+esc(x.date)+'</h3>'+esc(rentReport(rows))+'<details><summary>Payment history</summary>'+rows.map(r=>'<p>'+esc([r.period,r.house,r.status,money(r.amount)].join(' · '))+'</p>').join('')+'</details>'+act('Remove report','removeEntry',x):'')+'</section>'
+ return rmApiCard()+(window.opener&&typeof location!=='undefined'&&location.hash==='#rent-link'?liveRentCard():'')+'<section class=card><h2>Saved CSV report</h2><p>Export rent payments from Data Backup or Google Sheets Export. Import a fresh CSV to replace the last report. Manual rent reminders stay separate.</p><input type=file accept=".csv,text/csv" onchange="loadRent(this)">'+(x?'<h3>Imported '+esc(x.date)+'</h3>'+esc(rentReport(rows))+'<details><summary>Payment history</summary>'+rows.map(r=>'<p>'+esc([r.period,r.house,r.status,money(r.amount)].join(' · '))+'</p>').join('')+'</details>'+act('Remove report','removeEntry',x):'')+'</section>'
 }
 async function loadRent(input){
  const f=input.files[0]
@@ -310,6 +310,7 @@ function paintRent(){
  if(!locked&&el)el.innerHTML=liveRentContent()
 }
 function endRentReport(){
+ rmApiReset()
  if(!rentSession)return
  clearInterval(rentSession.interval)
  clearTimeout(rentSession.timeout)
@@ -491,4 +492,104 @@ function calculatePlan(f,x){
  saveButton.onclick=()=>{if(!locked&&out.isConnected)add({kind:'Memo',title:note,date:day})}
  out.append(saveButton)
  f.oninput=()=>out.replaceChildren()
+}
+
+// Rental Manager v1: owner-configured API connection. Only explicit user
+// controls invoke financial actions; no assistant prompts can call these.
+let rmApiState={connection:null,propertyId:'',month:'',report:null,message:'',busy:false,request:null}
+function rmApiReset(){rmApiState={connection:null,propertyId:'',month:'',report:null,message:'',busy:false,request:null}}
+function rmMonth(){
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit'}).formatToParts(new Date())
+ return ['year','month'].map(k=>parts.find(p=>p.type===k).value).join('-')
+}
+function rmDate(){
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date())
+ return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-')
+}
+function rmApiCard(){
+ if(typeof Phone!=='undefined'||!edgeHost)return ''
+ return '<section class=card><h2>Rental Manager API</h2><p>Use a separately issued key with apartment and payment permissions. This connection does not require another Rental Manager tab.</p><div id=rmApi>'+rmApiContent()+'</div><a target="_blank" rel="noopener noreferrer" href="https://rent.deepusiva.com/owner/more?tool=apiAccess">Manage permissions in Rental Manager ↗</a></section>'
+}
+function rmApiContent(){
+ const s=rmApiState,c=s.connection,r=s.report
+ let html='<p role=status>'+esc(s.message||'Check connection or add an API key.')+'</p>'
+ if(s.busy)return html+'<p>Working…</p>'
+ html+=button('Check connection','rmApiCheck()')
+ html+='<details '+(!c?.connected?'open':'')+'><summary>'+ (c?.connected?'Replace API key':'Connect API key')+'</summary><label>Rental Manager API key<input id=rmApiToken type=password autocomplete=off placeholder="Paste the generated key" /></label>'+button('Connect securely','rmApiConnect()')+'<small>The key is encrypted on the server and is never saved in your browser vault.</small></details>'
+ if(!c?.connected)return html
+ html+='<p>Connected · '+esc(c.expiresAt?new Date(c.expiresAt).toLocaleString():'Permanent until revoked')+'</p><p>'+esc(c.scopes.join(' · '))+'</p>'+button('Disconnect','rmApiDisconnect()')
+ html+='<label>Apartment<select id=rmApiProperty onchange="rmApiSelection()">'+c.propertyIds.map(p=>'<option value="'+esc(p)+'" '+(p===s.propertyId?'selected':'')+'>'+esc(p)+'</option>').join('')+'</select></label><label>Rent month<input id=rmApiMonth type=month value="'+esc(s.month||rmMonth())+'" max="'+rmMonth()+'" onchange="rmApiSelection()"></label>'
+ if(c.scopes.includes('rent:read'))html+=button('Load monthly rent','rmApiReport()')
+ else html+='<p>Enable rent:read on this key to view balances.</p>'
+ if(!r)return html
+ const entries=r.payments||[],balances=r.balances||[]
+ const rows=entries.map(p=>({period:p.month,amount:Number(p.amount),status:p.status}))
+ html+='<h3>'+esc(r.month)+' · '+esc(rentReport(rows))+'</h3><div class=grid>'+balances.map(b=>'<div class=row><b>'+esc(b.door||b.houseId)+'</b><span>'+esc(b.status)+'</span><span>Rent '+esc(money(b.expected))+' · Outstanding '+esc(money(b.outstanding))+'</span></div>').join('')+'</div>'
+ if(c.scopes.includes('rent:submit')&&balances.some(b=>b.canSubmit)){
+  html+='<details><summary>Record cash rent</summary><label>House<select id=rmApiHouse onchange="rmApiAmount()">'+balances.filter(b=>b.canSubmit).map(b=>'<option value="'+esc(b.houseId)+'">'+esc(b.door||b.houseId)+' · '+esc(money(b.outstanding))+'</option>').join('')+'</select></label><label>Amount received<input id=rmApiAmount type=number min=0.01 step=0.01 value="'+balances.find(b=>b.canSubmit).outstanding+'"></label><label>Payment date<input id=rmApiDate type=date max="'+rmDate()+'" value="'+rmDate()+'"></label><label>Received by<input id=rmApiReceiver maxlength=80></label>'+button('Submit for approval','rmApiSubmit()')+'</details>'
+ }
+ if((c.scopes.includes('rent:approve')||c.scopes.includes('rent:reject'))&&entries.some(p=>p.status==='waiting_approval')){
+  html+='<details><summary>Review pending rent</summary><label>Payment<select id=rmApiPending>'+entries.filter(p=>p.status==='waiting_approval').map(p=>'<option value="'+esc(p.paymentId)+'">'+esc([balances.find(b=>b.houseId===p.houseId)?.door||p.houseId,money(p.amount),p.reference||p.paymentId].join(' · '))+'</option>').join('')+'</select></label>'
+  if(c.scopes.includes('rent:approve'))html+='<label>Neighbor collector (if required)<input id=rmApiCollector maxlength=200></label>'+button('Approve selected payment',"rmApiDecision('rent.approve')")
+  if(c.scopes.includes('rent:reject'))html+='<label>Rejection reason<input id=rmApiReason maxlength=1000></label>'+button('Reject selected payment',"rmApiDecision('rent.reject')")
+  html+='</details>'
+ }
+ return html
+}
+function rmApiPaint(){const node=$('#rmApi');if(!locked&&page==='Rent'&&node)node.innerHTML=rmApiContent()}
+function rmApiSelection(){
+ const s=rmApiState;s.propertyId=$('#rmApiProperty')?.value||s.propertyId;s.month=$('#rmApiMonth')?.value||s.month||rmMonth();s.report=null;s.request=null;rmApiPaint()
+}
+function rmApiAmount(){
+ const h=rmApiState.report?.balances.find(b=>b.houseId===$('#rmApiHouse')?.value)
+ if(h&&$('#rmApiAmount'))$('#rmApiAmount').value=h.outstanding
+}
+async function rmApiAction(body,onSuccess){
+ const s=rmApiState
+ if(locked||page!=='Rent'||!edgeHost||s.busy)return
+ s.busy=true;s.message='Connecting to Rental Manager…';rmApiPaint()
+ try{const response=await api('rental-manager','POST',body);if(s!==rmApiState||locked||page!=='Rent')return;onSuccess(response,s)}
+ catch(e){if(s===rmApiState&&!locked&&page==='Rent')s.message=String(e.message||'Rental API request failed.').slice(0,200)}
+ finally{if(s===rmApiState){s.busy=false;rmApiPaint()}}
+}
+function rmApiApplyConnection(r,s){
+ s.connection=r;s.report=null;s.request=null;s.propertyId=r.propertyIds?.includes(s.propertyId)?s.propertyId:r.propertyIds?.[0]||'';s.month=s.month||rmMonth()
+ s.message=r.configured===false?'The server credential store is not configured.':r.connected?'API key connected. Select an apartment and month.':'No API key connected.'
+}
+function rmApiCheck(){return rmApiAction({action:'status'},rmApiApplyConnection)}
+async function rmApiConnect(){
+ const field=$('#rmApiToken');const token=field?.value.trim()
+ if(!token){rmApiState.message='Paste a Rental Manager API key.';rmApiPaint();return}
+ field.value=''
+ return rmApiAction({action:'connect',token},rmApiApplyConnection)
+}
+async function rmApiDisconnect(){
+ const s=rmApiState
+ if(!await DSRuntime.review('Remove this saved connection? Revoke the key in Rental Manager if it must stop working everywhere.'))return
+ if(s!==rmApiState||locked||page!=='Rent')return
+ return rmApiAction({action:'disconnect'},rmApiApplyConnection)
+}
+function rmApiReport(){
+ const s=rmApiState
+ return rmApiAction({action:'rent.list',propertyId:s.propertyId,month:s.month||rmMonth()},(r,state)=>{state.report=r;state.message='Updated '+new Date().toLocaleTimeString()})
+}
+async function rmApiSubmit(){
+ const s=rmApiState,h=s.report?.balances.find(b=>b.houseId===$('#rmApiHouse')?.value)
+ const amount=Number($('#rmApiAmount')?.value),dateSent=$('#rmApiDate')?.value,receiver=$('#rmApiReceiver')?.value.trim()
+ if(!h||!Number.isFinite(amount)||amount<=0||amount>h.outstanding||!dateSent||!receiver){s.message='Enter the received amount, date and receiver.';rmApiPaint();return}
+ const input={action:'rent.submit',propertyId:s.propertyId,houseId:h.houseId,tenancyKey:h.tenancyKey,month:s.month,amount,dateSent,receiver}
+ const signature=JSON.stringify(input)
+ if(!s.request||s.request.signature!==signature)s.request={signature,id:crypto.randomUUID()}
+ if(!await DSRuntime.review('Submit '+money(amount)+' cash rent for '+(h.door||h.houseId)+' in '+s.month+'? It will wait for approval.'))return
+ if(s!==rmApiState||locked||page!=='Rent'||s.request?.signature!==signature)return
+ return rmApiAction({...input,requestId:s.request.id},(r,state)=>{state.request=null;state.report=null;state.message='Rent entry '+r.reference+' · '+r.status+'. Reload monthly rent.'})
+}
+async function rmApiDecision(action){
+ const s=rmApiState,p=s.report?.payments.find(p=>p.paymentId===$('#rmApiPending')?.value)
+ if(!p)return
+ const reason=$('#rmApiReason')?.value.trim()||'',neighborCollectedBy=$('#rmApiCollector')?.value.trim()||''
+ if(action==='rent.reject'&&!reason){s.message='Enter a rejection reason.';rmApiPaint();return}
+ if(!await DSRuntime.review((action==='rent.approve'?'Approve':'Reject')+' '+money(p.amount)+' for '+p.month+' ('+(p.reference||p.paymentId)+')? This updates Rental Manager'+(action==='rent.approve'?' and creates accounting entries.':'.')))return
+ if(s!==rmApiState||locked||page!=='Rent'||!s.report?.payments.some(x=>x.paymentId===p.paymentId&&x.status==='waiting_approval'))return
+ return rmApiAction({action,propertyId:s.propertyId,paymentId:p.paymentId,reason,neighborCollectedBy},(r,state)=>{state.report=null;state.message='Payment '+r.status+'. Reload monthly rent.'})
 }
