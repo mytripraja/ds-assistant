@@ -43,3 +43,10 @@ In Chat use Speak now for one command, or Enable Hey DS for one local English wa
 Try “Remember my car number is TN 01 AB 1234”, “What is my car number?”, “Remember my usual lunch is rice”, “Temporary note collect keys”, or “Remind me in twenty minutes to eat”. Vehicle and Planner retain saved details. Temporary notes expire after 24 hours and stay local. Never store credentials in memory. Cloud chat requires message approval. Generated responses cannot execute actions.
 
 Browser reminders in Chat require permission. They run while DS is open and unlocked and may be delayed by browser throttling. Use Calendar for alerts outside DS.
+
+
+## Rental Manager API connection
+
+In Rental Manager, Settings → API Access & Monitor, generate a separate scoped key for DS Assistant. Allow only required apartments and scopes; permission to approve or reject payments must be explicitly granted. On DS Assistant, sign in and unlock, open Rent, paste the key in Rental Manager API and connect. It is validated at the fixed Rental Manager HTTPS endpoint, AES-GCM encrypted using the server-only DS_RENTAL_CREDENTIAL_ENCRYPTION_KEY (32 random bytes encoded as 64 lowercase hex characters), and saved in owner-scoped Durable Object storage. Never commit or put the key in chat/browser storage. This encryption secret must remain stable. The Worker requires this credential secret configured on its production environment before connecting.
+
+DS can check the connection and load monthly reports. Explicit manual buttons submit/approve/reject only when the key has these permissions; they use the Rental Manager API and its audit log. The key is never given to an AI model. Disconnecting eliminates the saved credential in DS; revoke the key in Rental Manager to prevent any other use. The previous popup-sharing flow remains a transitional fallback; plain CSV reports stay separate.
