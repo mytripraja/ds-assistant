@@ -11,7 +11,16 @@ async function calendar(t,d,repeat='',time){
 if(!await DSRuntime.review('Export a calendar event? Your calendar provider may sync its contents.'))return
 let stamp=time?'T'+time.replace(':','')+'00':null;stamp=stamp?d.replaceAll('-','')+stamp:d.replaceAll('-','')+(repeat.includes('BYHOUR=21')?'T210000':repeat.includes('BYHOUR=7')?'T070000':'T090000')
 file('daybook.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Daybook//EN','BEGIN:VEVENT','UID:'+crypto.randomUUID()+'@daybook','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z','DTSTART:'+stamp,repeat,'SUMMARY:'+t.replace(/[\r\n,;\\]/g,' '),'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:Daybook reminder','END:VALARM',...(!repeat||repeat.includes('INTERVAL')?['BEGIN:VALARM','TRIGGER:-P1D','ACTION:DISPLAY','DESCRIPTION:Due tomorrow','END:VALARM']:[]),'END:VEVENT','END:VCALENDAR',''].filter((s,i)=>s||i>13).join('\r\n'),'text/calendar')}
-async function change(id,del){let x=data.find(x=>x.id===id);if(del){if(!await DSRuntime.review('Delete this entry?'))return;data=data.filter(y=>y!==x)}else x.done=!x.done;save()}
+async function change(id,del){
+ const x=data.find(x=>x.id===id)
+ if(!x)return
+ if(del){
+  if(!await DSRuntime.review('Delete this entry?'))return
+  data=data.filter(y=>y!==x)
+ }else x.done=!x.done
+ save()
+ if(x.leadId&&await queue!==false)window.crmReminderChanged?.(x.leadId)
+}
 const button=(label,action)=>cloudMode&&/^(Dictate|Guided voice|Speak offline)/.test(label)?'':'<button type="button" onclick="'+action+'">'+label+'</button>'
 function rows(list){return list.map(x=>'<div class=row><div><b>'+esc(x.title)+'</b><br><small>'+esc([x.section,x.date||x.workMonth,x.time,x.company,x.method,x.kind,x.amount?money(+x.amount):'',x.done?'Done':''].filter(Boolean).join(' · '))+'</small></div>'+(x.kind==='Note'?(x.audio?button('Play',"play('"+x.id+"')"):''):x.kind==='Expense'||x.kind==='Price'?'':button(x.done?'Undo':x.kind==='Rent'?'Paid':'Done',"change('"+x.id+"')"))+(['Task','Bill','Insurance','Important','Rent'].includes(x.kind)?button('Calendar',"eventDate('"+x.id+"')"):'')+(cloudMode&&['Task','Rent','Request','Domain'].includes(x.kind)?button('Edit reminder',"editWork('"+x.id+"')"):'')+button('×',"change('"+x.id+"',true)")+'</div>').join('')||'<p>No entries yet.</p>'}
 function eventDate(id){let x=data.find(y=>y.id===id);calendar(x.title,x.date,x.kind==='Recurring'&&+x.date.slice(-2)<=28?'RRULE:FREQ=MONTHLY;INTERVAL='+Number(x.interval):'',x.time)}

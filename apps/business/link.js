@@ -87,6 +87,10 @@ window.addEventListener('message',e=>{
   ping=0
   if(linkState.classList.contains('checking'))showLink('DS Assistant connected')
   if(data.pong)return
+  if(data.reminder){
+   window.dispatchEvent(new CustomEvent('ds-reminder',{detail:data.reminder}))
+   return
+  }
   const x=pending.get(data.id)
   if(!x)return
   pending.delete(data.id)
@@ -117,4 +121,16 @@ export function api(path,body){
   setTimeout(()=>{if(pending.delete(id))reject(Error('No response. Check DS Assistant before retrying.'))},45000)
  })
 }
+export function reminderLabel(parent,x){
+ const label=document.createElement('small')
+ label.className='dsReminder'
+ label.dataset.record=x.id
+ label.textContent=x.reminder?'DS reminder · '+x.reminder:''
+ parent.append(label)
+}
+window.addEventListener('ds-reminder',({detail})=>{
+ for(const label of document.querySelectorAll('.dsReminder')){
+  if(label.dataset.record===detail.id)label.textContent=detail.when?'DS reminder · '+detail.when:''
+ }
+})
 if(peer)request()

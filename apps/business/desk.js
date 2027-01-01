@@ -1,6 +1,6 @@
 import {advertising,whatsapp,banner} from './channels.js'
 import {crmView,resetCRM,isDemo} from './crm.js'
-import {api} from './link.js'
+import {api,reminderLabel} from './link.js'
 const $=s=>document.querySelector(s),list=$('#list'),status=$('#status')
 let revision=0,selected
 function add(parent,tag,text,click){
@@ -111,6 +111,7 @@ async function render(){
      const box=add(results,'article','')
      add(box,'small',[x.stage,x.channel,x.account].filter(Boolean).join(' · '))
      add(box,'h2',x.title)
+     reminderLabel(box,x)
      add(box,'p',[x.contact,x.note].filter(Boolean).join(' · '))
      const actions=add(box,'div','')
      add(actions,'button','Edit',()=>customerForm(box,x))

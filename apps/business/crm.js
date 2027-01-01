@@ -1,4 +1,4 @@
-import {api} from './link.js'
+import {api,reminderLabel} from './link.js'
 const $=s=>document.querySelector(s),list=$('#list'),modal=$('dialog')
 const stages=['Qualification','Proposal','Negotiation','Won','Lost']
 const config={
@@ -12,6 +12,10 @@ const labels={contact:'Email or social ID',phone:'Phone',related:'Related to',co
 const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(n)
 let rows=[],demo=false,board=true,active
 const byId=id=>rows.find(x=>x.id===id)
+window.addEventListener('ds-reminder',({detail})=>{
+ const row=byId(detail.id)
+ if(row)row.reminder=detail.when
+})
 function el(p,tag,text='',cls='',click){
  const e=document.createElement(tag);e.textContent=text;e.className=cls
  if(click)e.onclick=click
@@ -39,6 +43,7 @@ function open(title){
 }
 function detail(x){
  open(x.title)
+ reminderLabel(modal,x)
  const box=el(modal,'dl')
  for(const [key,label] of Object.entries(labels)){
   if(x[key]===undefined||x[key]==='')continue
@@ -49,7 +54,7 @@ function detail(x){
  if(!x.converted)btn(actions,'Edit',()=>edit(x))
  if(x.module==='leads'&&!x.converted)btn(actions,'Convert lead',()=>edit(x,true),'primary')
  if(x.module!=='activities')btn(actions,'Log activity',()=>edit({module:'activities',related:x.id}))
- if(!demo)btn(actions,'Create DS follow-up',async()=>{
+ if(!demo&&!x.converted&&x.stage!=='Completed')btn(actions,'Review DS reminder',async()=>{
   try{await api('follow',{id:x.id});el(modal,'p','Review the task in DS Assistant.')}catch(e){el(modal,'p',e.message)}
  })
  const related=rows.filter(r=>r.related===x.id||r.id===x.converted)
@@ -120,6 +125,7 @@ function dashboard(home){
    const when=!next.due?'No due date':next.due<today?'Overdue · '+next.due:next.due===today?'Due today':next.due
    btn(focus,next.title+' →',()=>detail(next),'nextItem')
    el(focus,'p',[when,byId(next.related)?.title].filter(Boolean).join(' · '))
+   reminderLabel(focus,next)
    const overdue=dated.filter(x=>x.due<today).length
    const dueToday=dated.filter(x=>x.due===today).length
    if(pending.length>1){
@@ -210,7 +216,10 @@ function moduleView(view){
    const tr=el(body,'tr')
    for(const k of keys){
     const td=el(tr,'td')
-    if(k==='title')btn(td,x.title,()=>detail(x),'rowlink')
+    if(k==='title'){
+     btn(td,x.title,()=>detail(x),'rowlink')
+     reminderLabel(td,x)
+    }
     else if(k==='stage')el(td,'span',x.stage||'—','pill')
     else td.textContent=(k==='related'?byId(x.related)?.title:k==='amount'?money(x.amount):x[k])||'—'
    }

@@ -45,22 +45,38 @@ function spokenSummary(text){
 }
 function stopSpeaking(){
  voiceMode.serial++;voiceMode.playing=false;voiceMode.ticket=null
+ clearTimeout(voiceMode.speechTimeout)
  window.speechSynthesis?.cancel()
 }
-function sayDS(text,done){
+function sayDS(text,done,failed){
  stopSpeaking()
- if(!window.speechSynthesis||!text||locked||document.hidden)return
+ if(locked||document.hidden)return
+ if(!window.speechSynthesis||!text)return failed?.()
  const id=voiceMode.serial,voices=englishVoices()
  const voice=voices.find(v=>v.voiceURI===localStorage.dsVoice)||voices[0]
  const chunks=text.replace(/\bhey[, ]+d\.? *s\b/gi,'DS').match(/.{1,160}(?:\s|$)|\S+/g)||[]
  function next(){
   if(id!==voiceMode.serial||locked||document.hidden||page!=='Chat')return
   if(!chunks.length){voiceMode.playing=false;done?.();return}
-  const u=new SpeechSynthesisUtterance(chunks.shift().trim())
-  if(voice)u.voice=voice
-  u.lang=voice?.lang||'en-IN';u.rate=Number(localStorage.dsRate)||1
-  u.onend=next;u.onerror=()=>{if(id===voiceMode.serial)stopSpeaking()}
-  voiceMode.playing=true;speechSynthesis.speak(u)
+  // Some system voices never deliver an end or error event. Only the
+  // current chunk may advance, and a failed readback cannot arm approval.
+  let settled=false
+  const finish=ok=>{
+   if(settled||id!==voiceMode.serial)return
+   settled=true
+   clearTimeout(voiceMode.speechTimeout)
+   if(ok)next()
+   else{stopSpeaking();failed?.()}
+  }
+  try{
+   const u=new SpeechSynthesisUtterance(chunks.shift().trim())
+   if(voice)u.voice=voice
+   u.lang=voice?.lang||'en-IN';u.rate=Number(localStorage.dsRate)||1
+   u.onend=()=>finish(true);u.onerror=()=>finish(false)
+   voiceMode.playing=true
+   voiceMode.speechTimeout=setTimeout(()=>finish(false),Math.max(8000,4000+u.text.length*130/u.rate))
+   speechSynthesis.speak(u)
+  }catch{finish(false)}
  }
  next()
 }
@@ -90,8 +106,9 @@ function readCard(t){
   if((!info[1]&&!info[2])||!voiceMode.on||t!==turns.at(-1)||thread!==threadId)return
   const ticket={timeOnly:!!info[2],t,snapshot,thread,until:performance.now()+7000}
   voiceMode.ticket=ticket
+  setTimeout(()=>{if(voiceMode.ticket===ticket)voiceMode.ticket=null},7100)
   listener?.choices?.(ticket)
- })
+ },()=>{if(conversationLive())voiceMode.session.notice='Readback unavailable. Review the card on screen.'})
 }
 function spokenChoice(answer,ticket){
  if(!ticket||ticket!==voiceMode.ticket)return
@@ -124,25 +141,54 @@ function toggleMode(){
 }
 function disableMode(){
  voiceMode.session=null;voiceMode.on=false;stopSpeaking();listener?.abort();updateModeButton()
+ document.querySelector('#talkStatus')?.remove()
+}
+function resumeConversation(session=voiceMode.session){
+ if(!conversationLive()||voiceMode.session!==session||chatBusy)return
+ const t=turns.at(-1)
+ if(t?.action?.state==='draft'||t?.action?.state==='pending'||t?.business?.state==='Draft'||t?.business?.state==='Pending')return
+ session.pending=false
+ session.next=Date.now()+600
+}
+function skipSpeech(){
+ const wasSpeaking=voiceMode.playing
+ stopSpeaking()
+ if(wasSpeaking)resumeConversation()
+}
+function voiceCardSettled(turn){
+ if(!conversationLive()||turn!==turns.at(-1)||turn!==voiceMode.last||!voiceMode.session.pending)return
+ resumeConversation()
+}
+function retryListening(message){
+ if(!conversationLive())return
+ const s=voiceMode.session
+ s.notice=message
+ // One bounded retry. After that only the local wake word or a tap starts a clip.
+ if(!s.retried){s.retried=true;resumeConversation(s)}
 }
 function nativeRepeat(draft=false){
  const R=window.SpeechRecognition||window.webkitSpeechRecognition,bar=$('#clipBar')
- if(!R){bar.textContent='Browser fallback unavailable. Type your question.';return}
+ function unavailable(message){
+  bar.textContent=message
+  if(!draft&&conversationLive())voiceMode.session.notice=message
+ }
+ if(!R)return unavailable('Browser fallback unavailable. Type your question.')
  const rec=new R()
  rec.lang='en-IN';rec.continuous=false;rec.interimResults=false
  const mic=listener={clip:true,abort(){if(listener===mic)listener=null;clearTimeout(timer);rec.abort()}}
- const timer=setTimeout(()=>{if(listener===mic){mic.abort();bar.textContent='Browser fallback timed out.'}},12000)
+ const timer=setTimeout(()=>{if(listener===mic){mic.abort();unavailable('Browser fallback timed out.')}},12000)
  bar.textContent='Browser fallback · Please repeat once. Your browser may use an online service.'
  rec.onresult=e=>{
   if(listener!==mic||!e.results[0]?.isFinal||locked||document.hidden||!bar.isConnected)return
   const text=e.results[0][0].transcript.trim()
   mic.abort();voiceMode.source='Browser fallback';bar.textContent='Browser fallback'
+  if(!text)return unavailable('No speech detected.')
   const field=$('#chatInput')
   field.value=[field.value,text].filter(Boolean).join(' ')
   if(draft)reviewDictation(field)
   else submitSpoken(text)
  }
- rec.onerror=rec.onend=()=>{if(listener===mic){mic.abort();bar.textContent='Browser fallback unavailable. Type your question.'}}
+ rec.onerror=rec.onend=()=>{if(listener===mic){mic.abort();unavailable('Browser fallback unavailable. Type your question.')}}
  try{rec.start()}catch{rec.onerror()}
 }
 function voiceReply(){
@@ -155,8 +201,12 @@ function voiceReply(){
   const continuing=session.pending===true;session.pending=false
   if(session.question&&t.source===session.ai)session.pair=JSON.stringify([session.question.slice(0,160),t.content.slice(0,240)])
   session.question=null
-  sayDS(spokenSummary(t.content),()=>{
-   if(continuing&&conversationLive()&&session===voiceMode.session&&turns.at(-1)===t)session.next=Date.now()+500
+  const resume=()=>{
+   if(continuing&&turns.at(-1)===t)resumeConversation(session)
+  }
+  sayDS(spokenSummary(t.content),resume,()=>{
+   session.notice='Playback interrupted. Your answer is in Chat.'
+   resume()
   })
  }else if(autoRead)sayDS(spokenSummary(t.content))
 }
@@ -169,12 +219,17 @@ if(cloudMode){
  document.addEventListener('click',e=>{if(e.target.closest?.('.actionCard button'))stopSpeaking()},true)
  setInterval(()=>{
   if(voiceMode.session&&!conversationLive()){
+   const expired=Date.now()>=voiceMode.session.until
    disableMode()
-   if(!locked&&page==='Chat')render()
+   if(!locked&&page==='Chat'){
+    render()
+    if(expired)$('#clipBar').textContent='Four-minute Talk session ended. Tap Talk to start again.'
+   }
    return
   }
   if(!voiceMode.on)return
   nextVoiceTurn()
+  updateTalkStatus()
   if(locked||document.hidden||page!=='Chat'||!googleOK){disableMode();return}
   if(!listener&&!chatBusy&&googleOK&&!$('#chatInput')?.value&&$('#clipBar'))startHandsFree(true)
  },300)
@@ -186,7 +241,7 @@ async function startContinuous(){
  if(!googleOK||!cloudAI){$('#clipBar').textContent='Sign in and choose Gemini or Groq first.';return}
  if($('#chatInput').value.trim()){ $('#clipBar').textContent='Finish your draft first.';return }
  const thread=threadId,ai=provider
- if(!await DSRuntime.review('Start a four-minute voice conversation? Speak after each chime. Clips go to Groq. '+ai+' gets your spoken questions and the previous spoken exchange. Replies play aloud. Nearby voices can respond to confirmation cards. Silence returns to Hey DS. Say “end conversation” to stop.'))return
+ if(!await DSRuntime.review('Start a four-minute voice conversation? Speak after each chime. Clips go to Groq. '+ai+' gets your spoken questions and the previous spoken exchange. Replies play aloud. Nearby voices can respond to confirmation cards. After 12 seconds of silence DS retries once, then waits for “Hey DS” or Speak now. Tap Extend to allow another four minutes. Say “end conversation” to stop.'))return
  if(thread!==threadId||ai!==provider||locked||document.hidden||chatBusy||listener||page!=='Chat'||!googleOK||!cloudAI||$('#chatInput').value.trim())return
  voiceMode.session={thread,ai,until:Date.now()+240000,next:Date.now(),pair:''}
  voiceMode.on=true
@@ -197,6 +252,24 @@ async function startContinuous(){
 function conversationLive(){
  const s=voiceMode.session
  return !!(s&&voiceMode.on&&s.thread===threadId&&s.ai===provider&&cloudAI&&Date.now()<s.until&&!locked&&googleOK&&!document.hidden&&page==='Chat')
+}
+function extendTalk(){
+ if(!conversationLive())return
+ voiceMode.session.until=Date.now()+240000
+ updateTalkStatus()
+}
+function updateTalkStatus(){
+ const s=voiceMode.session,bar=$('#talkStatus')
+ if(!bar||!s)return
+ const left=Math.max(0,Math.ceil((s.until-Date.now())/1000))
+ const timer=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+ const phase=$('#clipBar')?.dataset.phase
+ const state=chatBusy?'Thinking…':voiceMode.playing?'Speaking…':voiceMode.ticket?'Waiting for your answer':
+  phase==='record'?'Listening…':phase==='thinking'?'Transcribing…':phase==='finish'?'Finishing…':
+  phase==='ready'?(s.next?'Next turn…':'Say Hey DS or tap Speak now'):'Getting ready…'
+ bar.querySelector('span').textContent=timer+' · '+state
+ bar.querySelector('small').textContent=s.notice||''
+ bar.querySelector('button').hidden=left>60
 }
 function voiceQuestion(question,selected){
  if(!conversationLive()||selected!==provider)return question
@@ -213,7 +286,10 @@ function nextVoiceTurn(){
 }
 
 function submitSpoken(text){
- if(voiceMode.session){if(!conversationLive())return disableMode();voiceMode.session.pending=true}
+ if(voiceMode.session){
+  if(!conversationLive())return disableMode()
+  Object.assign(voiceMode.session,{pending:true,retried:false,notice:'',next:0})
+ }
  if(voiceMode.session&&/^(?:stop|end conversation|stop listening|stop conversation)[.!?]*$/i.test(text.trim())){
   disableMode();render();$('#clipBar').textContent='Conversation ended.';return
  }

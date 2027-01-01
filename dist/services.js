@@ -393,7 +393,17 @@ function askSaved(topic){
  input.value=savedQuestions[topic]
  askBrain()
 }
-function insightTools(topic){
+function chooseFollowUp(n){
+ const field=$('#chatInput')
+ if(locked||chatBusy||!field||!turns.at(-1)?.followChoices?.[n-1])return
+ if(field.value.trim()){
+  $('#voiceReview').textContent='Send or clear your draft first.'
+  return
+ }
+ field.value='Remind me about #'+n
+ askBrain()
+}
+function insightTools(topic,choices){
  const ask=(label,key)=>button(label,"askSaved('"+key+"')")
  let buttons=''
  if(topic==='business')buttons=ask('Follow-ups','follow')+ask('Renewals','domains')+ask('Spending','expenses')+ask('My day','day')
@@ -401,12 +411,16 @@ function insightTools(topic){
  if(topic==='follow')buttons=ask('Overdue only','overdue')+ask('All follow-ups','follow')
  if(topic==='domains')buttons=button('Open Domains',"go('Domains')")
  if(topic==='expenses')buttons=ask('Last month','previous')+button('Open Expenses',"go('Expenses')")
- return '<small>From saved DS records</small><div class="insightTools">'+buttons+'</div>'
+ const reminders=topic==='follow'&&Array.isArray(choices)?choices.slice(0,8).map((item,i)=>
+  button((item.scheduled?'Move':'Remind me about')+' #'+(i+1),'chooseFollowUp('+(i+1)+')')).join(''):''
+ return (reminders?'<div class="insightTools">'+reminders+'</div><small>Try “Remind me about the first one tomorrow at 10 AM.”</small><br>':'')+
+  '<small>From saved DS records</small><div class="insightTools">'+buttons+'</div>'
 }
 function simpleChat(){
  const last=turns.at(-1)
+ const talkStatus=typeof voiceMode!=='undefined'&&voiceMode.session?'<div id="talkStatus"><span>Starting Talk…</span><button type="button" hidden onclick="extendTalk()">Extend · 4 min</button><small></small></div>':''
  const context='<label class=includeReply><input type=checkbox id=includeReply onchange="keepContext=this.checked" '+(keepContext?'checked':'')+'> Include chat and records · Preview first</label>'
- const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.insight&&t===last?insightTools(t.insight):'')+timerCard(t,i)+(t.lightRequest?lightPanel(t.lightRequest):'')+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
+ const history=turns.map((t,i)=>'<article class="'+t.role+'"><b>'+(t.role==='user'?'You':'DS')+'</b><p>'+esc(t.content)+'</p><div class="messageTools">'+button('Copy','chatMessageTool('+i+',this,true)')+(t.role==='assistant'?button('Read aloud','speak(turns['+i+'].content)'):'')+(t.role==='user'?button('Edit','chatMessageTool('+i+',this)'):i&&turns[i-1].role==='user'&&!t.action&&!t.business?button('Retry draft','chatMessageTool('+(i-1)+',this)'):'')+'</div>'+(t.insight&&t===last?insightTools(t.insight,t.followChoices):'')+timerCard(t,i)+(t.lightRequest?lightPanel(t.lightRequest):'')+(t.phoneTools?phoneTools():'')+(t.socialCheck?button('Check connections','openSocialChecks()'):'')+(t.work&&i<turns.length-1?button('Continue here','resumeWork('+i+')'):'')+(t.business?businessCard(t,i):t.action?'<div data-action="'+i+'">'+actionCard(t,i)+'</div>':t.reviewTask?button('Review task','reviewChatTask('+(i-1)+')'):t.savedTask?taskControls(t,i):'')+'</article>').join('')
  const welcome=`<div class=intro><h2>What can I help with?</h2>
  <div class=startGrid>
  <button onclick="go('Today')"><b>My day</b><small>Tasks and routines</small></button>
@@ -415,7 +429,7 @@ function simpleChat(){
  <button onclick="go('Connections')"><b>Connect an app</b><small>Google, Meta and more</small></button>
  </div></div>`
  return '<section class=chatDesk>'+threadMenu()+'<div id=history role=log aria-live=polite>'+(history||welcome)+'</div>'+context+
- '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=2 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+(typeof voiceMode!=='undefined'?voiceDot():'')+(typeof voiceMode!=='undefined'?chatTool('Stop speaking','M4 9h4l5-4v14l-5-4H4zM17 10l5 5m0-5-5 5','stopSpeaking()')+'<small>'+esc(voiceMode.source)+'</small>':'')+chatTool('Record voice','M9 5a3 3 0 016 0v7a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4','captureClip()')+chatTool('Send','M3 3l18 9-18 9 3-9zM6 12h14','askBrain()')+'</div><div id=clipBar role=status></div></section>'+
+ '<section class=compose><p id=voiceReview role=status></p><textarea id=chatInput rows=2 maxlength=850 aria-label="Message DS" placeholder="Ask a question or tell me what to do" onkeydown="chatKey(event)"></textarea><div class=composeBar><select aria-label="AI provider" onchange="pickAI(this.value)"><option>Gemini</option><option '+(provider==='Groq'?'selected':'')+'>Groq</option></select>'+(typeof voiceMode!=='undefined'?voiceDot():'')+(typeof voiceMode!=='undefined'?chatTool('Stop speaking','M4 9h4l5-4v14l-5-4H4zM17 10l5 5m0-5-5 5','skipSpeech()')+'<small>'+esc(voiceMode.source)+'</small>':'')+chatTool('Record voice','M9 5a3 3 0 016 0v7a3 3 0 01-6 0zM5 11a7 7 0 0014 0M12 18v4','captureClip()')+chatTool('Send','M3 3l18 9-18 9 3-9zM6 12h14','askBrain()')+'</div>'+talkStatus+'<div id=clipBar role=status></div></section>'+
  '<div class=chatOptions><details><summary>Voice and account</summary><small>Wake detection stays local. Hey DS sends one clip including up to 2 seconds before detection to Groq. Hands-free waits for the chime. Questions go to your selected AI. Browser fallback may use online recognition. Nearby voices can approve a card after readback.</small>'+loginButtons()+'<p>Record up to 30 seconds. Listen first, then approve Groq transcription. Browser fallback may use online recognition.</p><input type=hidden id=speechLang value=en><small>Voice language · English</small>'+button('Choose microphone','chooseMic()')+'<span id=micChoice></span>'+button('Test microphone','captureClip(true)')+'<label><input type=checkbox style="width:auto" onchange="setRead(this.checked)" '+(autoRead?'checked':'')+'> Read replies aloud</label>'+button('Read last reply','readLast()')+button('Clear chat','clearBrain()')+'</details><small>Tap Talk for voice chat · Voice clips go to Groq.</small></div></section>'
 }
 function fillQuestion(s){
@@ -568,7 +582,7 @@ async function startHandsFree(repeat=false){
  if(!googleOK){bar.textContent='Sign in under Voice and account first.';return}
  if(field.value.trim()){bar.textContent='Send or clear your draft first.';return}
  const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>window.MediaRecorder?.isTypeSupported(m))
- if(!mime||!window.AudioContext||!navigator.mediaDevices?.getUserMedia){if(repeat){voiceMode.on=false;updateModeButton()}bar.textContent='Try Chrome or Edge with microphone access.';return}
+ if(!mime||!window.AudioContext||!navigator.mediaDevices?.getUserMedia){if(repeat)disableMode();bar.textContent='Try Chrome or Edge with microphone access.';return}
  if(!repeat)stopAudio()
  let wakeModel,delayed,ctx,stream,node,rec,decoder,source,timer,tick,phase='loading',noise=.003,utterance
  const cancel=new AbortController()
@@ -582,7 +596,11 @@ async function startHandsFree(repeat=false){
   if(!repeat)window.speechSynthesis?.cancel()
   field.disabled=false;bar.textContent='Hey DS stopped.'
  }}
- function end(message){if(listener===mic){mic.abort();delete bar.dataset.phase;bar.textContent=message}}
+ function end(message,retry=false){
+  if(listener!==mic)return
+  mic.abort();delete bar.dataset.phase;bar.textContent=message
+  if(retry&&repeat&&typeof retryListening==='function')retryListening(message)
+ }
  const status=document.createElement('span'),meter=document.createElement('meter')
  meter.max=1;meter.setAttribute('aria-label','Microphone level')
  function control(label,fn){
@@ -646,7 +664,7 @@ async function startHandsFree(repeat=false){
  }
  async function answer(blob){
   if(!active())return
-  timer=setTimeout(()=>end('Voice request timed out. Please try again.'),45000)
+  timer=setTimeout(()=>end('Voice request timed out. Please repeat.',true),45000)
   set('thinking','Microphone off · Transcribing…')
   try{
    const raw=(await request('speech',blob,{'X-DS-Language':lang,...(typeof speechHeaders==='function'?speechHeaders():{})})).text?.trim()||''
@@ -654,7 +672,7 @@ async function startHandsFree(repeat=false){
    if(!active())return
    if(!text||/^eds[, .]+[a-z]+[.!?]?$/i.test(text)||/^[a-z]\s+\d+\s+[a-z]\s+\w+[.?!]?$/i.test(text)){
     const retry='I didn’t catch that. Please repeat your question.'
-    if(typeof sayDS==='function'){end(retry);if(autoRead)sayDS(retry);return}
+    if(typeof sayDS==='function'){end(retry,true);if(autoRead&&!voiceMode.session)sayDS(retry);return}
     if(autoRead&&window.speechSynthesis){
      set('reply',retry)
      const prompt=new SpeechSynthesisUtterance(retry);prompt.lang='en-IN'
@@ -689,11 +707,14 @@ async function startHandsFree(repeat=false){
    utterance.onend=()=>end('Microphone off. Tap Hey DS for another question.')
    utterance.onerror=()=>end('Playback unavailable. ')
    speechSynthesis.speak(utterance)
-  }catch(e){if(active()){if((e.fallback||e instanceof TypeError)&&typeof nativeRepeat==='function'){end('Browser fallback');return nativeRepeat()}if(/No clear speech|No audio detected/.test(e.message))end('Please repeat. ');else end(e.message)}}
+  }catch(e){if(active()){if((e.fallback||e instanceof TypeError)&&typeof nativeRepeat==='function'){end('Browser fallback');return nativeRepeat()}if(/No clear speech|No audio detected/.test(e.message))end('Please repeat.',true);else end(e.message)}}
  }
  function wake(automatic=false){
   if(!active()||phase!=='ready')return
-  if(typeof voiceMode!=='undefined'&&voiceMode.session)voiceMode.session.next=0
+  if(typeof voiceMode!=='undefined'&&voiceMode.session){
+   if(!conversationLive())return disableMode()
+   voiceMode.session.next=0
+  }
   clearTimeout(timer)
   const buffered=automatic===true&&!repeat
   if(typeof stopSpeaking==='function'){stopSpeaking();chime(ctx)}
@@ -706,12 +727,15 @@ async function startHandsFree(repeat=false){
     rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
     rec.onerror=()=>end('Microphone recording failed.')
     rec.onstop=()=>{
+     clearTimeout(timer)
      clearInterval(tick)
      stream.getTracks().forEach(t=>t.stop())
      delayed.stream.getTracks().forEach(t=>t.stop())
-     node.disconnect();source.disconnect();ctx.suspend()
      if(!active())return
-     if(!buffered&&heard<3)return end('No speech detected. ')
+     node.disconnect();source.disconnect()
+     if(ctx.state==='running')ctx.suspend().catch(()=>{})
+     if(repeat&&voiceMode.session&&!conversationLive())return disableMode()
+     if(!buffered&&heard<3)return end('No speech detected.',true)
      answer(new Blob(chunks,{type:mime}))
     }
     function finish(silence=false){
@@ -722,7 +746,10 @@ async function startHandsFree(repeat=false){
      if(buffered){
       // Let the audio already in the delay line reach the recorder.
       timer=setTimeout(()=>{if(active()&&rec.state==='recording')rec.stop()},silence===true?1000:2050)
-     }else if(rec.state==='recording')rec.stop()
+     }else{
+      timer=setTimeout(()=>end('Recorder stalled. Please repeat.',true),5000)
+      if(rec.state==='recording')rec.stop()
+     }
     }
     tap.disabled=false;tap.textContent='Answer now';tap.onclick=finish
     rec.start()
@@ -737,7 +764,7 @@ async function startHandsFree(repeat=false){
      const fresh=mic.voice!=null&&now-mic.updated<400
      if(fresh ? mic.voice>=.4&&level>=Math.max(.001,noise*.75) : level>threshold){heard++;last=now}
      if((buffered||heard>=3)&&now-last>=1300)finish(true)
-     else if(now-start>=30000||(!buffered&&heard<3&&now-start>=4500))finish()
+     else if(now-start>=30000||(!buffered&&heard<3&&now-start>=(repeat&&voiceMode.session?12000:4500)))finish()
     },50)
    }catch{end('Could not record. Try Record voice.')}
 
@@ -764,7 +791,7 @@ async function startHandsFree(repeat=false){
   set('loading','Allow microphone access…')
   stream=await navigator.mediaDevices.getUserMedia({audio:{...preferredMic(),channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}})
   if(!active()){stream.getTracks().forEach(t=>t.stop());return}
-  stream.getAudioTracks()[0].onended=()=>end('Microphone disconnected.')
+  stream.getAudioTracks()[0].onended=()=>end('Microphone disconnected.',true)
   wakeModel=model
   node=ctx.createScriptProcessor(2048,1,1)
   node.onaudioprocess=e=>{
@@ -786,7 +813,11 @@ async function startHandsFree(repeat=false){
   source.connect(delay);delay.connect(delayed)
   if(!repeat)timer=setTimeout(()=>end('No wake phrase detected. Tap Hey DS and try Speak now.'),15000)
   arm()
- }catch(e){if(repeat){voiceMode.on=false;updateModeButton()}end(e.name==='NotAllowedError'?'Allow microphone access in site settings.':e.message)}
+ }catch(e){
+  if(!active())return
+  end(e.name==='NotAllowedError'?'Allow microphone access in site settings.':e.message)
+  if(repeat)disableMode()
+ }
 }
 
 // Silero v5 expects 32 ms at 16 kHz plus 4 ms of preceding audio.
@@ -910,7 +941,8 @@ function actionCard(turn,i){
  const badge={pending:'Working on it…',confirmed:'✅ Confirmed',local:'Saved on this device',failed:'❌ Failed'}[state]
  const fields='<input aria-label="Task title" maxlength="850" required value="'+esc(r.title)+'"><input aria-label="Reminder date" type=date required value="'+esc(r.date)+'"><input aria-label="Reminder time" type=time value="'+esc(r.time||'')+'">'+(r.kind==='Rent'?'<input aria-label="Rent amount" type=number min=0 step=0.01 value="'+esc(r.amount||0)+'">':'')
  const note=['Memo','Note'].includes(r.kind)
- const details=editing&&state==='draft'?(note?'<input aria-label="Note text" required value="'+esc(r.title)+'">':fields):note?esc(r.title):summary
+ const follow=turn.action.followReview&&state==='draft'?'<small>'+(r.leadId?'The reminder time appears in CRM. ':'')+(r.calendarId?'Your linked Calendar event will also change. ':'')+'No message will be sent.</small>':''
+ const details=(editing&&state==='draft'?(note?'<input aria-label="Note text" required value="'+esc(r.title)+'">':fields):note?esc(r.title):summary)+follow
  const buttons=state==='draft'?control('Confirm','confirmAction')+control('Edit','editAction')+control('Cancel','cancelAction'):state==='failed'?control('Retry','confirmAction'):''
  return '<section class="actionCard '+state+'"><strong>'+(calendar?'Google Calendar · 30 minutes · alert at start':recordLabel(r)+(r.section?' · '+esc(r.section):''))+'</strong><div onchange="rememberFields('+i+',this)">'+details+'</div><span role=status>'+esc(badge||'')+'</span> '+esc(error||'')+'<div>'+buttons+'</div></section>'+(r.kind==='Alarm'&&['local','confirmed'].includes(state)?phoneAlarmLink(r):'')+(turn.savedTask&&!calendar?taskControls(turn,i):'')
 }
@@ -930,6 +962,7 @@ function cancelAction(i){
  const t=turns[i]
  if(t.action.state!=='draft')return
  delete t.action;t.content='Cancelled. Nothing changed.'
+ if(typeof voiceCardSettled==='function')voiceCardSettled(t)
  updateChat()
 }
 function editAction(i){
@@ -987,6 +1020,13 @@ async function writeTask(a){
  const r=a.record
  const same=x=>JSON.stringify(x)===JSON.stringify(r)
  const old=data.find(x=>x.id===r.id)
+ if(a.followReview&&r.leadId&&!a.original&&!same(old)){
+  const source=data.find(x=>x.id===r.leadId)
+  if(!source||source.version!==a.crmVersion||source.stage==='Completed'||source.converted||
+     data.some(x=>x.kind==='Task'&&x.leadId===r.leadId&&!x.done)){
+   throw Error('Follow-up changed. Reopen your follow-ups to review the latest reminder.')
+  }
+ }
  if(!same(old)){
   if(a.local||JSON.stringify(old)!==JSON.stringify(a.original)||data.some(x=>x.id!==r.id&&!x.done&&x.kind===r.kind&&((r.workKey&&x.workKey===r.workKey)||(x.title===r.title&&x.date===r.date&&(x.time||'')===(r.time||'')))))throw Error('Check Tasks for a duplicate or newer edit.')
   if(r.kind==='Note')r.expires=Date.now()+86400000
@@ -1000,6 +1040,7 @@ async function writeTask(a){
   syncMeals()
  }
  a.local=true
+ if(r.leadId&&typeof window!=='undefined')window.crmReminderChanged?.(r.leadId)
  if(!canCloud()||r.kind==='Note')return 'local'
  return DSRuntime.verifyRecord(same)
 }
@@ -1016,6 +1057,7 @@ async function confirmAction(i){
   if(r.exactDate){r.exactDate=r.date;r.workMonth=r.date.slice(0,7)}
  }
  if(r.kind==='Alarm'&&!r.time){a.editing=true;a.error='Choose an alarm time.';refreshAction(i);return}
+ if(a.followReview&&!r.time){a.editing=true;a.error='Choose a reminder time.';refreshAction(i);return}
  if(r.time&&!(new Date(r.date+'T'+r.time)>Date.now())){
   a.state='draft';a.editing=true;a.error='Choose a future time.';refreshAction(i);return
  }
@@ -1039,14 +1081,17 @@ async function confirmAction(i){
     return
    }
    turn.savedTask=true;turn.taskId=r.id;turn.pendingTask=r.time?null:r.id
-   turn.content=['Memo','Note','Event'].includes(r.kind)?'Saved in '+recordLabel(r)+' · '+r.title:'Saved in '+(r.section?r.section+' and ':'')+'Tasks. '+taskSentence(r)
+   turn.content=['Memo','Note','Event'].includes(r.kind)?'Saved in '+recordLabel(r)+' · '+r.title:'Saved in '+(r.section&&r.section!=='Tasks'?r.section+' and ':'')+'Tasks. '+taskSentence(r)
   }
  }catch(e){
   a.state='failed'
   turn.content=a.local&&r.calendarId?'Task saved. Calendar update unverified.':a.local?'Saved locally. Cloud sync is unconfirmed.':'I couldn’t verify that save.'
   a.error=e.message
  }
- if(turns[i]===turn)refreshAction(i)
+ if(turns[i]===turn){
+  refreshAction(i)
+  if(typeof voiceCardSettled==='function')voiceCardSettled(turn)
+ }
 }
 
 function explicitDraft(text){

@@ -6,6 +6,12 @@ function startBusiness(draft){
  go('Chat');updateChat()
 }
 function businessCommand(s){
+ const followDraft=followUpCommand(s)
+ if(followDraft){
+  turns.push({role:'user',content:s},{role:'assistant',...followDraft})
+  updateChat()
+  return true
+ }
  const insight=deskInsight(s)
  if(insight){
   turns.push({role:'user',content:s},{role:'assistant',...insight})
@@ -28,6 +34,77 @@ function businessCommand(s){
  const local=date&&time?new Date(date+'T'+time):null
  startBusiness({kind:'schedule',text,type,date:local&&!isNaN(+local)?local.toISOString():''})
  return true
+}
+
+function isFollowTask(x){
+ return x.kind==='Task'&&(x.leadId||/^follow[ -]?up (?:with|on) /i.test(x.title))
+}
+function followRecords(){
+ const people=new Map(data.filter(x=>x.kind==='CRM'||x.kind==='BusinessContact').map(x=>[x.id,x]))
+ const tasks=group('Task').filter(x=>!x.done&&isFollowTask(x))
+ const rows=[]
+ const open=new Set(tasks.map(x=>x.leadId).filter(Boolean))
+ for(const person of people.values()){
+  if(person.module!=='activities'||person.stage==='Completed'||open.has(person.id))continue
+  const name=people.get(person.related)?.title
+  rows.push({id:person.id,title:[name,person.title].filter(Boolean).join(' · '),name,date:person.due})
+ }
+ for(const task of tasks){
+  const source=people.get(task.leadId)
+  const activity=source?.module==='activities'
+  const name=activity?people.get(source.related)?.title:source?.title
+  rows.push({id:task.id,title:task.title,name,date:task.date,time:task.time,scheduled:true,
+   due:activity&&source.stage!=='Completed'?source.due:''})
+ }
+ return rows
+}
+function reminderReview(row,when={}){
+ const source=data.find(x=>x.id===row.id)
+ const stale={content:'This follow-up changed. Ask for your follow-ups again to see the latest list.'}
+ if(!source||source.done||source.stage==='Completed'||source.converted)return stale
+ const task=source.kind==='Task'
+ if(task&&!isFollowTask(source)||!['Task','BusinessContact','CRM'].includes(source.kind))return stale
+ const linked=task?source:group('Task').find(x=>!x.done&&x.leadId===source.id)
+ const record=linked?{...linked}:{
+  id:crypto.randomUUID(),kind:'Task',section:'Tasks',leadId:source.id,
+  title:'Follow up '+(source.module==='activities'?'on ':'with ')+row.title
+ }
+ const existing=linked?.date||source.due
+ record.date=when.date||(existing&&existing>=day?existing:offsetDate(day,1))
+ record.time=when.time||(linked?.date===record.date?linked.time:'')||''
+ const date=record.date===day?'today':record.date===offsetDate(day,1)?'tomorrow':workLabel(record.date)
+ const content=record.time?(linked?'Update this reminder?':'Set this reminder?'):record.title+' '+date+'. What time should I remind you?'
+ return {content,action:{state:'draft',record,original:linked&&{...linked},email:linked?.calendarEmail,
+  editing:!record.time,followReview:true,crmVersion:!task?source.version:undefined}}
+}
+function followUpCommand(text){
+ const prior=turns.at(-1)
+ const choices=prior?.followChoices
+ const q=normalizePlanDate(text.trim()).replace(/^(?:(?:hey ds|hi ds)[, ]+)?(?:can you )?(?:please )?/i,'')
+  .replace(/\b([ap])\.?\s*m\b\.?/gi,'$1m').replace(/[.!,]+$/,'').trim()
+ const select=choices?.length&&q.match(/^(?:(?:remind me (?:about|for)|(?:move|reschedule|schedule)(?: reminder)?) (?:the )?|(?:the )?)(?:#|number )?([1-8]|first|second|third|fourth|fifth|sixth|seventh|eighth)(?: one)?(?: (?:to |for )?(.+))?$/i)
+ if(select){
+  const index=+select[1]||' first second third fourth fifth sixth seventh eighth'.split(' ').indexOf(select[1].toLowerCase())
+  const item=choices[index-1]
+  if(!item)return {content:'Choose a number from the follow-up list.',followChoices:choices}
+  const current=followRecords().find(x=>x.id===item.id)
+  if(!current||current.title!==item.title)return {content:'That follow-up changed. Please check the list again.',insight:'follow'}
+  const details=select[2]||''
+  const when=details&&replyTime(details)
+  if(details&&!when&&!/^(?:today|tomorrow)$/i.test(details))return null
+  return reminderReview(current,when||readWhen(details))
+ }
+ const direct=q.match(/^(?:remind me to |schedule (?:a )?)?follow[ -]?up with (.+?)(?: (today|tomorrow|\d{4}-\d\d-\d\d))?(?: (?:at )?((?:\d{1,2}(?::\d\d)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) ?[ap]m))?$/i)
+ if(!direct)return null
+ const name=direct[1].toLowerCase()
+ const matches=followRecords().filter(x=>x.name?.toLowerCase()===name||x.title.toLowerCase()==='follow up with '+name)
+ const customers=data.filter(x=>(x.kind==='BusinessContact'||x.kind==='CRM'&&['leads','companies'].includes(x.module))&&!x.converted&&x.title.toLowerCase()===name)
+ if(customers.length>1||matches.length>1)return {content:'I found more than one match. Choose the right record in CRM or select a numbered follow-up.',insight:'follow'}
+ const row=matches[0]||customers[0]
+ if(!row)return null
+ const when=readWhen([direct[2],direct[3]].join(' '))
+ if(direct[3]&&!when.time||when.date&&(!Number.isFinite(Date.parse(when.date))||new Date(when.date).toISOString().slice(0,10)!==when.date))return {content:'Please check the date and time. Use a time like 10 AM.'}
+ return reminderReview(row,when)
 }
 
 // Answer from the unlocked vault. Keep each follow-up scoped to the last turn
@@ -60,25 +137,19 @@ function deskInsight(input){
 
  const tasks=linkedTasks().filter(x=>!x.done)
  const crm=group('CRM')
- const byId=new Map([...crm,...group('BusinessContact')].map(x=>[x.id,x]))
- const isFollow=x=>x.kind==='Task'&&(x.leadId||/^follow[ -]?up (?:with|on) /i.test(x.title))
- const followUps=[
-  ...crm.filter(x=>x.module==='activities'&&x.stage!=='Completed').map(x=>({
-   title:[byId.get(x.related)?.title,x.title].filter(Boolean).join(' · '),date:x.due
-  })),
-  ...tasks.filter(isFollow)
- ]
+ const followUps=followRecords()
  const order=(a,b)=>(a.date||'z').localeCompare(b.date||'z')||(a.time||'z').localeCompare(b.time||'z')
  const tomorrow=offsetDate(day,1)
  const due=x=>!x.date?'No date':x.date<day?'Overdue · '+workLabel(x.date):x.date===day?'Today':x.date===tomorrow?'Tomorrow':workLabel(x.date)
- const describe=x=>[due(x),x.time,x.title].filter(Boolean).join(' · ')
+ const describe=x=>[due(x),x.time,x.title,x.due&&x.due!==x.date?'CRM due '+workLabel(x.due):''].filter(Boolean).join(' · ')
  const list=(title,items,format,limit=8)=>[title+' ('+items.length+')',...items.slice(0,limit).map(format),
   items.length>limit?'Plus '+(items.length-limit)+' more.':''].filter(Boolean).join('\n')
  if(follow){
   const period=q.match(/\b(today|tomorrow|overdue)\b/)?.[1]
-  const rows=followUps.filter(x=>!period||(period==='overdue'?x.date&&x.date<day:x.date===(period==='today'?day:tomorrow))).sort(order)
+  const rows=followUps.filter(x=>!period||[x.date,x.due].some(d=>d&&(period==='overdue'?d<day:d===(period==='today'?day:tomorrow)))).sort(order)
   const label=period==='overdue'?'Overdue follow-ups':'Open follow-ups'+(period?' for '+period:'')
-  return {insight:'follow',content:rows.length?list(label,rows,describe):label+' · none saved in CRM or Tasks.'}
+  const followChoices=rows.slice(0,8).map(({id,title,scheduled})=>({id,title,scheduled}))
+  return {insight:'follow',followChoices,content:rows.length?list(label,rows,(x,i)=>(i+1)+'. '+describe(x)):label+' · none saved in CRM or Tasks.'}
  }
  const horizon=offsetDate(day,30)
  const isDomain=x=>x.kind==='Domain'||x.section==='Domains'
@@ -92,13 +163,13 @@ function deskInsight(input){
 
  const sections=[]
  const addSection=(title,items,format=x=>x.title)=>{if(items.length)sections.push(list(title,items,format,3))}
- addSection('Follow-ups due or overdue',followUps.filter(x=>x.date&&x.date<=day).sort(order),describe)
+ addSection('Follow-ups due or overdue',followUps.filter(x=>x.date&&x.date<=day||x.due&&x.due<=day).sort(order),describe)
  addSection('Deals due or overdue',crm.filter(x=>x.module==='deals'&&!['Lost','Won'].includes(x.stage)&&x.due&&x.due<=day)
   .map(x=>({title:x.title,date:x.due})).sort(order),describe)
  addSection('New leads',crm.filter(x=>x.module==='leads'&&x.stage==='New'&&!x.converted))
  addSection('Failed posts',group('SocialPost').filter(x=>x.status==='Failed'&&!x.cancelled),x=>x.title||'Check Planner')
  addSection('Domain renewals · overdue or possible in 30 days',renewals,renewal)
- addSection('Other work due or overdue',tasks.filter(x=>!isFollow(x)&&!isDomain(x)&&x.date&&x.date<=day).sort(order),describe)
+ addSection('Other work due or overdue',tasks.filter(x=>!isFollowTask(x)&&!isDomain(x)&&x.date&&x.date<=day).sort(order),describe)
  addSection('Follow-ups without a date',followUps.filter(x=>!x.date))
  return {insight:'business',content:sections.join('\n\n')||'Nothing urgent in your saved tasks, CRM activities, leads, deals, domain renewals or posts.'}
 }
@@ -138,7 +209,11 @@ async function businessClick(i,cmd,btn){
   startBusiness({...b,remote:'',editing:b.kind!=='cancel'});return
  }
  if(b.state!=='Draft')return
- if(cmd==='cancel'){delete t.business;t.content='Discarded. No request sent.';return updateChat()}
+ if(cmd==='cancel'){
+  delete t.business;t.content='Discarded. No request sent.'
+  if(typeof voiceCardSettled==='function')voiceCardSettled(t)
+  return updateChat()
+ }
  if(cmd==='connect')return connectGoogle('GmailSend',out,g=>out.textContent='Selected '+g.email+'. Check the sender above.')
  if(cmd==='load'){
   try{
@@ -190,7 +265,10 @@ async function businessClick(i,cmd,btn){
   if(b.kind==='cancel')for(const x of group('SocialPost'))if(x.remote===b.id)x.cancelled=true
   t.content='✅ Confirmed · '+b.state
  }catch(e){b.state='Failed';t.content='❌ Failed — '+e.message+' Check delivery before retrying.'}
- if(!locked){persist();if(page==='Chat'&&!chatBusy)render()}
+ if(!locked){
+  if(typeof voiceCardSettled==='function')voiceCardSettled(t)
+  persist();if(page==='Chat'&&!chatBusy)render()
+ }
 }
 function socialRows(){
  return group('SocialPost').map((x,i)=>'<div class=card>'+esc(x.title+' · '+new Date(x.when).toLocaleString()+' · '+(x.cancelled?'Cancelled':x.status||'Scheduled')+' · '+x.remote)+(x.cancelled?'':button('Check status','socialCheck('+i+',this)')+(x.status==='Failed'&&x.draft?button('Retry','startBusiness(JSON.parse(group(\'SocialPost\')['+i+'].draft))'):Date.parse(x.when)>Date.now()?button('Cancel post','reviewCancellation('+i+')'):''))+'</div>').join('')
@@ -392,6 +470,15 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
   },500)
  }
  window.crmLinked=()=>!!link
+ function reminderTime(id){
+  const task=data.find(x=>x.kind==='Task'&&!x.done&&x.leadId===id)
+  return task?[task.date,task.time].filter(Boolean).join(' '):''
+ }
+ window.crmReminderChanged=id=>{
+  if(link&&!locked&&googleOK&&data.some(x=>x.id===id&&['CRM','BusinessContact'].includes(x.kind))){
+   link.postMessage({reminder:{id,when:reminderTime(id)}})
+  }
+ }
  window.openDSBusiness=()=>{
   if(peer&&!peer.closed){
    peer.focus()
@@ -473,7 +560,7 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
   if(path==='leads'&&!body)return api(path)
   if(['leads','meta/reply'].includes(path)&&body?.approved===true)return api(path,'POST',body)
   const crm=data.filter(x=>x.kind==='CRM'||x.kind==='BusinessContact')
-  if(path==='crm')return crm.map(x=>({...x,module:x.kind==='BusinessContact'?'contacts':x.module}))
+  if(path==='crm')return crm.map(x=>({...x,reminder:reminderTime(x.id),module:x.kind==='BusinessContact'?'contacts':x.module}))
   if(path==='crm-save'||path==='convert'){
    const clean=v=>String(v??'').trim().slice(0,240)
    const previous=crm.find(x=>x.id===body.id)
@@ -509,11 +596,16 @@ if(typeof window!=='undefined'&&window.location?.origin==='https://assistant.dee
    return row.id
   }
   const all=data.filter(x=>x.kind==='BusinessContact')
-  if(path==='contacts')return all.map(({id,title,stage,channel,account,contact,note})=>({id,title,stage,channel,account,contact,note}))
+  if(path==='contacts')return all.map(({id,title,stage,channel,account,contact,note})=>({id,title,stage,channel,account,contact,note,reminder:reminderTime(id)}))
   const found=(path==='follow'?crm:all).find(x=>x.id===body?.id)
   if(path==='follow'&&found){
    if(chatBusy)throw Error('Finish the current DS chat first.')
-   reviewWork('Tasks',{title:'Follow up with '+found.title,leadId:found.id})
+   if($('#chatInput')?.value.trim())throw Error('Send or clear the draft in DS Assistant first.')
+   const row=followRecords().find(x=>x.id===found.id)||found
+   const draft=reminderReview(row)
+   if(!draft.action)throw Error(draft.content)
+   turns.push({role:'assistant',...draft})
+   go('Chat');updateChat()
    return true
   }
   if(path!=='contact'||!['New','Contacted','Qualified','Won','Lost'].includes(body?.stage))throw Error('Unknown business request.')

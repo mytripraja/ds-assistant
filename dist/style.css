@@ -57,6 +57,10 @@ body:has(nav:empty) main{grid-template-columns:1fr}.welcome>div{padding:27px}.we
 .speechTools select{width:auto;max-width:100%}
 #clipBar{display:flex;flex-wrap:wrap;width:100%;align-items:center;gap:10px;color:#504590}
 #clipBar audio{max-width:100%}
+#talkStatus{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap;font-size:14px;font-weight:600;margin:6px 0}
+#talkStatus button:not([hidden]){min-height:38px;padding:5px 10px;font-size:13px}
+#talkStatus button[hidden],#talkStatus small:empty{display:none}
+#talkStatus small{flex-basis:100%;font-weight:400}
 #voiceReview:empty{display:none}
 #voiceReview{font-weight:600;color:#4137a0}
 #micStatus button{background:white!important;color:#183f36!important;font-weight:700}#voiceReview,#phraseList{overflow-wrap:anywhere}

@@ -94,6 +94,43 @@ with sync_playwright() as p:
     assert 'Overdue follow-ups (1)' in t.evaluate('turns.at(-1).content')
     assert t.evaluate("JSON.stringify(data)===window.before")
     assert t.evaluate("!deskInsight('Add a task to check my business tomorrow') && !deskInsight('What are the tasks you can handle?')")
+    def spoken(text):
+        t.fill('#chatInput', text)
+        t.evaluate("submitSpoken(document.querySelector('#chatInput').value)")
+        return t.evaluate('turns.at(-1)')
+
+    # Selecting a numbered activity must be safe even when the list changes.
+    t.get_by_text('Remind me about #1', exact=True).click()
+    assert t.evaluate("turns.at(-1).action.record.title.includes('Acme')")
+    t.locator('.actionCard').last.get_by_text('Cancel', exact=True).click()
+    assert t.evaluate("JSON.stringify(data)===window.before")
+    ask('Who needs a follow-up?')
+    action = spoken('Remind me about the first one tomorrow at ten a.m.')['action']
+    assert action['record']['date']=='2027-01-13' and action['record']['time']=='10:00'
+    assert t.evaluate("JSON.stringify(data)===window.before")
+    t.locator('.actionCard').last.get_by_text('Confirm', exact=True).click()
+    t.locator('.actionCard.local').last.wait_for()
+    saved=t.evaluate("group('Task').find(x=>x.leadId)")
+    assert saved['title']=='Follow up on Acme · Send quote'
+    assert t.evaluate("group('CRM').find(x=>x.title==='Send quote').due")== '2027-01-11'
+    follow=ask('Show my follow-ups')
+    assert follow.count('Acme')==1 and 'CRM due January 11' in follow
+    new=spoken('Follow up with Acme tomorrow at 3 PM')
+    assert new['action']['record']['id']==saved['id']
+    t.locator('.actionCard').last.get_by_text('Edit', exact=True).click()
+    t.get_by_label('Reminder time').last.fill('16:00')
+    t.locator('.actionCard').last.get_by_text('Confirm', exact=True).click()
+    t.locator('.actionCard').last.locator('[role=status]').filter(has_text='Saved on this device').wait_for()
+    assert t.evaluate("group('Task').filter(x=>x.leadId).map(x=>x.time)")==['16:00']
+    ask('Show my follow-ups')
+    t.evaluate("data.find(x=>x.title==='Follow up with Meera').done=true")
+    assert 'changed' in spoken('Move #2 to tomorrow at 1 PM')['content']
+    assert 'What time' in spoken('Follow up with Arun tomorrow')['content']
+    assert spoken('The time was 10 p.m.')['action']['record']['time']=='22:00'
+    t.evaluate("data.find(x=>x.title==='Arun').version=crypto.randomUUID()")
+    t.locator('.actionCard').last.get_by_text('Confirm', exact=True).click()
+    t.locator('.actionCard.failed').last.wait_for()
+    assert t.evaluate("group('Task').filter(x=>x.leadId).length===1")
     t.evaluate("queue")
     assert t.evaluate("!localStorage.ds.includes('Acme')")
     assert not model_calls and not errors, (model_calls, errors)
